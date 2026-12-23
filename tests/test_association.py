@@ -96,6 +96,17 @@ def test_items_sharing_a_name_use_their_own_page():
     assert set(map(frozenset, g.edges)) == {frozenset({1, 3}), frozenset({2, 4})}
 
 
+def test_pages_that_differ_only_by_case_stay_apart():
+    wiki = filler(50) | {"Disk of returning": {"categories": ["Toys"]},
+                         "Disk of Returning": {"categories": ["Quest"]},
+                         "Ball": {"categories": ["Toys"]}, "Letter": {"categories": ["Quest"]}}
+    items = [{"id": 1, "name": "Disk of returning"}, {"id": 2, "name": "Disk of Returning"},
+             {"id": 3, "name": "Ball"}, {"id": 4, "name": "Letter"}]
+    g = a.build_item_graph(wiki, items, only("category"))
+    assert set(map(frozenset, g.edges)) == {frozenset({1, 3}), frozenset({2, 4})}
+    assert not a.build_item_graph(wiki, items, only("same_page")).edges
+
+
 def test_doses_share_a_page_but_only_the_product_gets_the_recipe():
     wiki = filler(50) | {
         "Brew": {"recipes": [{"product": "Brew (3)", "materials": ["Herb"], "skills": ["Herblore"]}]},

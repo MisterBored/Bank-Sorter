@@ -1,6 +1,7 @@
 /data/cache/
 /data/wiki_cache.jsonl
 /data/*.tmp
+/data/item_graph.json
 __pycache__/
 .pytest_cache/
 /bank_tabs.csv

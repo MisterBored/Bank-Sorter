@@ -78,8 +78,15 @@ def load_config(path=WEIGHTS_FILE):
     return Config(weights=weights, **tuning)
 
 
+def _title(title):
+    """One spelling per wiki page. Case matters after the first letter: "Disk of
+    returning" and "Disk of Returning" are different pages."""
+    title = re.sub(r"[\s_]+", " ", title).strip()
+    return title[:1].upper() + title[1:]
+
+
 def _key(title):
-    """Compare titles the way the wiki does: ignore case and underscores."""
+    """For loose comparison: ignores case and underscores."""
     return re.sub(r"[\s_]+", " ", title).strip().casefold()
 
 
@@ -107,31 +114,37 @@ class _Items:
     def __init__(self, wiki, items=None):
         if items is None:
             items = [{"name": n} for n in wiki if not n.startswith("_")]  # "_": file notes
-        pages = {_key(k): v for k, v in wiki.items() if not k.startswith("_")}
+        exact = {_title(k): v for k, v in wiki.items() if not k.startswith("_")}
+        loose = {_key(k): v for k, v in exact.items()}
         self.nodes, self.names, self.page_keys, self.data = [], [], [], []
         self.by_name, self.by_page = defaultdict(list), defaultdict(list)
+        self.by_loose_page = defaultdict(list)
         for i, item in enumerate(items):
             name = item["name"]
-            title = _key(item.get("wiki_page") or name)
+            title = item.get("wiki_page") or name
             self.nodes.append(item.get("id", name))
             self.names.append(name)
-            data = pages.get(title) or pages.get(_key(name)) or {}
-            page = _key(item.get("wiki_page") or data.get("page") or name)
+            data = (exact.get(_title(title)) or exact.get(_title(name))
+                    or loose.get(_key(title)) or loose.get(_key(name)) or {})
+            page = _title(item.get("wiki_page") or data.get("page") or name)
             self.page_keys.append(page)
             self.data.append(data)
             self.by_name[_key(name)].append(i)
             self.by_page[page].append(i)
+            self.by_loose_page[_key(page)].append(i)
         if len(set(self.nodes)) != len(self.nodes):
             raise ValueError("two items have the same id (or the same name and no id)")
 
     def linked(self, title):
         """Items a wiki link leads to: those on that page, or else of that name."""
-        return self.by_page.get(title) or self.by_name.get(title) or []
+        return (self.by_page.get(_title(title)) or self.by_loose_page.get(_key(title))
+                or self.by_name.get(_key(title)) or [])
 
     def named(self, name):
         """Items a recipe means: of that name, preferring the page titled the same."""
         same = self.by_name.get(name, [])
-        return [i for i in same if self.page_keys[i] == name] or same or self.by_page.get(name, [])
+        return ([i for i in same if _key(self.page_keys[i]) == name] or same
+                or self.by_loose_page.get(name, []))
 
 
 def _tags_by_signal(items):
@@ -205,7 +218,7 @@ def _link_matrix(items):
     """0.5 for a link one way, 1 for both ways, less when the target is linked by many."""
     n = len(items.nodes)
     pairs = [(i, j) for i, page in enumerate(items.data)
-             for j in {j for l in page.get("links") or () for j in items.linked(_key(l))}
+             for j in {j for l in page.get("links") or () for j in items.linked(l)}
              if j != i]
     if not pairs:
         return None
