@@ -3,6 +3,7 @@ import requests, itertools, math
 import pandas as pd
 import networkx as nx
 from tqdm import tqdm
+import association
 from networkx.algorithms.community import louvain_communities  # NetworkX ≥3.0
 
 # 1) Enumerate tradeable items from GE
@@ -37,33 +38,9 @@ def page_meta(title):
     temps = {t['title'] for t in page.get('templates', [])}
     return {"cats":cats, "links":links, "temps":temps}
 
-# 3) Feature extraction per item (example uses name; map IDs→titles if needed)
-def features_for(name):
-    m = page_meta(name)
-    tags = set()
-    # crude tag rules; extend with Cargo fields if available
-    tags |= {t for t in m["cats"] if any(k in t.lower() for k in ["armour","weapon","herblore","runes","food","quest items","materials","skilling"])}
-    tags |= {t for t in m["temps"] if "Infobox" in t}
-    return {"name": name, "tags": tags}
-
-# 4) Build weighted graph
-def jaccard(a,b):
-    if not a or not b: return 0.0
-    inter = len(a & b); uni = len(a | b)
-    return inter/uni if uni else 0.0
-
+# 3-4) Score every item against every other (weights: association_weights.toml)
 def build_graph(items):
-    G = nx.Graph()
-    for _, row in items.iterrows():
-        G.add_node(row["id"], name=row["name"], tags=set())  # fill tags later
-    # example: fill tags for a small sample to start
-    sample = items.head(500).copy()
-    tagmap = {r["id"]: features_for(r["name"])["tags"] for _, r in tqdm(sample.iterrows(), total=len(sample))}
-    for u, v in itertools.combinations(tagmap.keys(), 2):
-        w = jaccard(tagmap[u], tagmap[v])
-        if w >= 0.1:
-            G.add_edge(u, v, weight=w)
-    return G
+    return association.build_item_graph(association.load_wiki("data/wiki.json"), items.to_dict("records"))
 
 # 5) Cluster into exactly 15 tabs, then export bank_tabs.csv and bank_tabs.json
 if __name__ == "__main__":
