@@ -17,11 +17,20 @@ import re
 from collections import Counter, defaultdict
 
 import networkx as nx
-from networkx.algorithms.community import louvain_communities
+from networkx.algorithms.community import louvain_communities, modularity
 
 TARGET_TABS = 15
 MIN_SIZE = 3  # smaller groups are not worth a tab of their own
+RESOLUTIONS = (0.3, 0.5, 0.7, 1.0, 1.5)
 MISC = "Miscellaneous"
+# Wiki categories that say how the game or the wiki handles an item, not what it is.
+GENERIC_TAG = re.compile(
+    r"^(items?|equipment|recipes|(un)?tradeable items|members' items|free-to-play items|(non-ge|grand exchange) items"
+    r"|(stackable|lendable|interface) items|tierless equipment|typeless armour|degrading equipment"
+    r"|group ironman storage|default|.* slot items|tier \d+ equipment"
+    r"|(items|recipes) (that|which|with|sold|dropped|on|from|by|reclaimable|requiring)\b.*|reclaimable from .*)$",
+    re.IGNORECASE,
+)
 STOPWORDS = {"a", "an", "and", "for", "from", "in", "of", "on", "or", "the", "to", "with"}
 
 
@@ -37,38 +46,22 @@ def _sort_key(G, node):
     return item_name(G, node).lower(), str(node)
 
 
-def louvain_k(G, target=TARGET_TABS, iters=12, min_size=MIN_SIZE, seed=42):
-    """Search for the Louvain resolution that gives `target` communities.
+def louvain_k(G, target=TARGET_TABS, min_size=MIN_SIZE, seed=42):
+    """Split G into at most `target` groups of at least `min_size` items.
 
-    A higher resolution gives more communities. Those smaller than `min_size`
-    are not counted, or the search would reach the target by peeling off single
-    items. Louvain can skip a count, so the result is the closest one found and
-    the caller merges or splits to the exact number.
-    Returns (resolution, communities).
+    A low enough resolution gives any small number of communities directly, but
+    on real items it lumps nearly everything into one of them. So each resolution
+    in RESOLUTIONS finds natural groups, those are merged down to the target,
+    and the split with the highest modularity wins. There are fewer than
+    `target` groups when G has fewer natural ones.
     """
-    best = None
-
-    def run(resolution):
-        nonlocal best
-        groups = louvain_communities(G, weight="weight", resolution=resolution, seed=seed)
-        miss = abs(sum(len(g) >= min_size for g in groups) - target)
-        if best is None or miss < best[0]:
-            best = miss, resolution, groups
-        return len(groups)
-
-    lo, hi = 0.0, 1.0
-    if run(lo) < target:  # otherwise there is a group per connected component already
-        while run(hi) < min(target, len(G)):
-            lo, hi = hi, hi * 2
-        for _ in range(iters):
-            if best[0] == 0:
-                break
-            mid = (lo + hi) / 2
-            if run(mid) < target:
-                lo = mid
-            else:
-                hi = mid
-    return best[1:]
+    if not G.number_of_edges():
+        return _merge_down(G, [{n} for n in G], target, min_size)
+    splits = (
+        _merge_down(G, louvain_communities(G, weight="weight", resolution=r, seed=seed), target, min_size)
+        for r in RESOLUTIONS
+    )
+    return max(splits, key=lambda groups: modularity(G, groups, weight="weight"))
 
 
 class _NameMatcher:
@@ -96,13 +89,16 @@ def _merge_down(G, groups, target, min_size):
 
     Stops when at most `target` groups remain, all of at least `min_size` items.
 
-    Closest means the strongest average edge weight, then the best name match,
-    then the smallest group.
+    Closest means the linked group that gives the highest modularity. Without
+    links it is the best name match, then the smallest group.
     """
     groups = {i: set(g) for i, g in enumerate(groups)}
     names = _NameMatcher(G, [n for g in groups.values() for n in g])
     counts = {i: names.counts(g) for i, g in groups.items()}
     owner = {n: i for i, g in groups.items() for n in g}
+    degree = dict(G.degree(weight="weight"))
+    strength = {i: sum(degree[n] for n in g) for i, g in groups.items()}
+    total = sum(strength.values())
     links = defaultdict(Counter)
     for u, v, weight in G.edges(data="weight", default=1):
         if u in owner and v in owner and owner[u] != owner[v]:
@@ -114,7 +110,7 @@ def _merge_down(G, groups, target, min_size):
         if len(groups) <= target and len(groups[small]) >= min_size:
             break
         if links[small]:
-            into = max(links[small], key=lambda i: (links[small][i] / len(groups[i]), -i))
+            into = max(links[small], key=lambda i: (links[small][i] - strength[small] * strength[i] / total, -i))
         else:
             into = max(
                 (i for i in groups if i != small),
@@ -122,6 +118,7 @@ def _merge_down(G, groups, target, min_size):
             )
         groups[into] |= groups.pop(small)
         counts[into] += counts.pop(small)
+        strength[into] += strength.pop(small)
         for other, weight in links.pop(small).items():
             del links[other][small]
             if other != into:
@@ -172,8 +169,7 @@ def make_tabs(G, target=TARGET_TABS, min_size=MIN_SIZE, seed=42):
         core_graph = nx.Graph()
         core_graph.add_nodes_from((n, G.nodes[n]) for n in order if n in members)
         core_graph.add_edges_from((u, v, d) for u, v, d in G.edges(data=True) if u in members)
-        _, found = louvain_k(core_graph, core_target, min_size=min_size, seed=seed)
-        groups = _merge_down(core_graph, found, core_target, min_size)
+        groups = louvain_k(core_graph, core_target, min_size, seed)
     elif core:  # one tab in total, so there is no separate room for the unmatched
         groups, unmatched = [set(core) | set(unmatched)], []
 
@@ -199,32 +195,51 @@ def make_tabs(G, target=TARGET_TABS, min_size=MIN_SIZE, seed=42):
     return dict(zip(_tab_names(G, tabs), (members for members, _ in tabs)))
 
 
-def _tab_names(G, tabs):
-    """Name each tab after the tag, or else the name word, most typical of it."""
-    def labels(node):
-        tags = {re.sub(r"^(Category|Template):", "", str(t)) for t in G.nodes[node].get("tags") or ()}
-        return tags, {w.capitalize() for w in _words(item_name(G, node))}
+def _tag_label(tag):
+    """The readable part of a tag, or None when it does not describe the item."""
+    label = re.sub(r"^((Category|Template):|Disassemble category/|Recipes using )", "", str(tag)).strip()
+    if not label or label == MISC or GENERIC_TAG.match(label):
+        return None
+    return label[0].upper() + label[1:]
 
-    features = {n: labels(n) for n in G}
+
+def _tab_names(G, tabs):
+    """Name each tab after its most typical tags, or else a word from its item names.
+
+    A second tag is added when the first describes less than half of the tab.
+    """
+    features = {}
+    for n in G:
+        tags = {_tag_label(t) for t in G.nodes[n].get("tags") or ()} - {None}
+        features[n] = tags, {w.capitalize() for w in _words(item_name(G, n))}
     totals = [Counter(x for n in G for x in features[n][kind]) for kind in (0, 1)]
+
+    def best_label(members, kind, used, min_share):
+        """The label with the best F1 score: common in the tab and rare outside it."""
+        counts = Counter(x for n in members for x in features[n][kind])
+        ranked = sorted(
+            (x for x in counts if counts[x] >= min_share * len(members)),
+            key=lambda x: (-counts[x] / (len(members) + totals[kind][x]), x),
+        )
+        # Halves of one group share their best label, and get numbered below.
+        return next(
+            (x for x in ranked if x not in used and counts[x] * 2 >= counts[ranked[0]]),
+            ranked[0] if ranked else None,
+        )
+
     used, result = set(), []
     for members, is_misc in tabs:
         name = MISC if is_misc else None
-        for kind in (0, 1):
-            if name:
-                break
-            counts = Counter(x for n in members for x in features[n][kind])
-            # F1 score: common inside the tab and rare outside it.
-            ranked = sorted(counts, key=lambda x: (-counts[x] / (len(members) + totals[kind][x]), x))
-            ranked = [x for x in ranked if x != MISC and counts[x] * 4 >= len(members)]
-            # Halves of one group share their best label, and get numbered below.
-            name = next(
-                (x for x in ranked if x not in used and counts[x] * 2 >= counts[ranked[0]]),
-                ranked[0] if ranked else None,
-            )
-        name = name or f"{item_name(G, members[0])} and similar"
+        if not name and (first := best_label(members, 0, used, 0.1)):
+            name = first
+            rest = [n for n in members if first not in features[n][0]]
+            if len(rest) * 2 > len(members) and (second := best_label(rest, 0, used, 0.1)):
+                name = f"{first} & {second}"
+                used.add(second)
+            used.add(first)
+        name = name or best_label(members, 1, used, 0.25) or f"{item_name(G, members[0])} and similar"
         base, number = name, 2
-        while name in used:
+        while name in result:
             name, number = f"{base} {number}", number + 1
         used.add(name)
         result.append(name)

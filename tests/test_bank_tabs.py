@@ -57,14 +57,19 @@ def test_other_targets(target):
     check(G, make_tabs(G, target), target)
 
 
-def test_search_raises_resolution_when_there_are_too_few_groups():
-    G = nx.connected_caveman_graph(60, 8)
-    resolution, groups = louvain_k(G)
-    # Louvain can skip a count; make_tabs merges or splits from the closest one.
-    assert 13 <= len(groups) <= 17
-    finer, more = louvain_k(G, target=50)
-    assert finer > resolution
-    assert len(more) > len(groups)
+def test_natural_groups_are_merged_not_lumped_into_one_tab():
+    """200 linked groups: a resolution low enough to give 15 would put most in one."""
+    G = nx.connected_caveman_graph(200, 8)
+    groups = louvain_k(G)
+    assert len(groups) == 15
+    assert max(map(len, groups)) < len(G) / 5
+
+
+def test_names_skip_administrative_tags():
+    G = made_up_graph(themes=15, name_only=0, unrelated=0)
+    for n in G:
+        G.nodes[n]["tags"] = ["Items", "Members' items", "Items that can be disassembled", *G.nodes[n]["tags"]]
+    assert all(name.startswith("Made-up") for name in make_tabs(G))
 
 
 def test_clear_clusters_are_kept_whole():
