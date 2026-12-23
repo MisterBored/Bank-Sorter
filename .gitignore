@@ -1,3 +1,7 @@
 data/cache/
 __pycache__/
 .pytest_cache/
+/bank_tabs.csv
+/bank_tabs.json
+/examples/made_up_*.json
+/examples/made_up_*.csv

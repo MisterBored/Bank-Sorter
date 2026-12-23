@@ -1,0 +1,30 @@
+# How strongly each signal ties two items together. Edit and re-run; no code changes needed.
+#
+# EVERY NUMBER IN THIS FILE IS A GUESS. None has been tuned against a real bank
+# or real wiki data. Only the ratios between the weights matter: they are
+# divided by their total, so an edge weight is always between 0 and 1.
+# Set a weight to 0 to switch that signal off.
+
+[weights]
+same_page     = 5.0  # guess: doses and variants that share one wiki page
+equipment_set = 5.0  # guess: pieces of one set belong together
+recipe        = 4.0  # guess: made together, or made from the same materials
+direct_link   = 2.0  # guess: one item's page links to the other's
+category      = 2.0  # guess: shared wiki categories
+template      = 1.0  # guess: shared infoboxes and navigation boxes
+shared_links  = 1.0  # guess: pages that link to the same things
+skill         = 1.0  # guess: used by the same skill; broad, so weak
+
+[tuning]
+# Rare tags always count for more than common ones. Damping sets how hard it is
+# for two items to match when all they share is common tags (0 = no penalty).
+damping = 0.15           # guess
+# Tags on more than this share of all items say almost nothing and are ignored,
+# unless they are on fewer than min_common_items items.
+max_tag_share = 0.25     # guess
+min_common_items = 50    # guess
+# Matches scoring below this are dropped.
+min_weight = 0.01        # guess
+# Each item keeps this many of its best matches. A popular item can end up with
+# more, because an edge stays if either end picked it.
+max_neighbours = 25      # guess
