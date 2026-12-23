@@ -23,13 +23,14 @@ import requests
 WIKI_API = "https://runescape.wiki/api.php"
 WIKI_GE_IDS = "https://runescape.wiki/w/Module:GEIDs/data.json"
 GE_CATEGORY = "https://secure.runescape.com/m=itemdb_rs/api/catalogue/category.json"
-GE_CATEGORIES = range(0, 44)
+GE_CATEGORIES = range(0, 51)  # the API answers 404 from 51
 # The wiki blocks the default python-requests agent.
 HEADERS = {"User-Agent": "BankSorter/1.0 (bankable item list builder)"}
 
 FIELDS = ["page_name", "page_name_sub", "version_anchor", "item_name", "item_id",
           "tradeable", "bankable", "is_members_only", "stacks_in_bank",
-          "league_region", "json"]
+          "json", "Category:Removed content", "Category:Discontinued content",
+          "Category:Unobtainable items"]
 PAGE_SIZE = 5000  # the wiki's maximum
 # Consecutive pages overlap, so rows that tie in the sort order are not lost
 # if the wiki returns them in a different order on each request.
@@ -38,6 +39,11 @@ OVERLAP = 100
 # the wiki leaves them as bankable by default.
 EXCLUDED_RESTRICTIONS = {"removed": "removed from the game",
                          "dungeoneering": "exists only inside Daemonheim"}
+# Wiki categories with the same meaning. They cover a whole page, so an item the
+# Grand Exchange still trades is kept. Discontinued items (partyhats, holiday
+# rewards) stay: players can still own them.
+EXCLUDED_CATEGORIES = {"Category:Removed content": "removed from the game",
+                       "Category:Unobtainable items": "never obtainable by players"}
 RETRY_STATUSES = {429, 500, 502, 503, 504}
 
 
@@ -204,6 +210,10 @@ def build_items(rows, ge_ids=None):
         if restriction in EXCLUDED_RESTRICTIONS:
             excluded[EXCLUDED_RESTRICTIONS[restriction]] += 1
             continue
+        category = next((c for c in EXCLUDED_CATEGORIES if as_bool(row.get(c))), None)
+        if category and not on_ge.intersection(ids):
+            excluded[EXCLUDED_CATEGORIES[category]] += 1
+            continue
         if not ids:
             no_id.append(label)
             continue
@@ -218,10 +228,11 @@ def build_items(rows, ge_ids=None):
         for item_id in ids:
             item = {
                 "id": item_id,
-                "name": row.get("item_name") or page,
+                "name": html.unescape(row.get("item_name") or page),
                 "tradeable": tradeable,
                 "restricted_trade": restricted,
                 "restriction": restriction,
+                "discontinued": as_bool(row.get("Category:Discontinued content")) is True,
                 "members": as_bool(row.get("is_members_only")),
                 "stacks_in_bank": as_bool(row.get("stacks_in_bank")) is not False,
                 "wiki_page": page,
@@ -233,7 +244,8 @@ def build_items(rows, ge_ids=None):
     added = {n: i for n, i in sorted(ge_ids.items()) if i not in all_ids}
     for name, item_id in added.items():
         items[item_id] = {"id": item_id, "name": name, "tradeable": True,
-                          "restricted_trade": False, "restriction": None, "members": None,
+                          "restricted_trade": False, "restriction": None, "discontinued": None,
+                          "members": None,
                           "stacks_in_bank": None, "wiki_page": None, "wiki_version": None}
     gaps = {
         "excluded_rows": dict(excluded),

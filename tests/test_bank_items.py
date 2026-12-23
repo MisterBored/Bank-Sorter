@@ -27,6 +27,10 @@ SAMPLE = [
     row("Sample dungeon axe", [8], json='{"restriction": "dungeoneering"}'),
     row("Sample gone boots", [10], json='{"restriction": "removed"}'),
     row("Sample table", [11], tradeable=False),
+    row("Sample old aura", [12], **{"Category:Removed content": True}),
+    row("Sample unused prop", [13], **{"Category:Unobtainable items": True}),
+    row("Sample salvage", [14], **{"Category:Unobtainable items": True}),
+    row("Sample &#39;party&#39; hat", [15], **{"Category:Discontinued content": True}),
 ]
 
 
@@ -73,19 +77,23 @@ def fetcher(tmp_path, session, **kw):
 
 
 def test_build_items_and_summary():
-    ge = {"Sample sword": 1, "Sample removed hat": 5, "Sample lost": 9, "Sample table": 11}
+    ge = {"Sample sword": 1, "Sample removed hat": 5, "Sample lost": 9, "Sample table": 11,
+          "Sample salvage": 14}
     items, gaps = b.build_items(SAMPLE, ge)
     assert {i["id"]: i["tradeable"] for i in items} == {
-        1: True, 2: False, 3: False, 6: False, 7: None, 9: True, 11: True}
+        1: True, 2: False, 3: False, 6: False, 7: None, 9: True, 11: True,
+        14: True, 15: True}
     assert [i["id"] for i in items if i["restricted_trade"]] == [6]
-    assert gaps["excluded_rows"] == {"marked not bankable": 1, "removed from the game": 2,
+    assert gaps["excluded_rows"] == {"marked not bankable": 1, "removed from the game": 3,
+                                     "never obtainable by players": 1,
                                      "exists only inside Daemonheim": 1}
     assert gaps["bankable_rows_without_id"] == ["Sample without id"]
     assert gaps["added_from_grand_exchange_without_wiki_row"] == {"Sample lost": 9}
     assert gaps["set_tradeable_because_on_grand_exchange"] == ["Sample table"]
     assert gaps["grand_exchange_ids_excluded"] == {"Sample removed hat": 5}
     s = b.summarise(items, gaps, ge)
-    assert (s["total"], s["tradeable"], s["untradeable"], s["tradeable_unknown"]) == (7, 3, 3, 1)
+    assert (s["total"], s["tradeable"], s["untradeable"], s["tradeable_unknown"]) == (9, 5, 3, 1)
+    assert items[-1]["name"] == "Sample 'party' hat" and items[-1]["discontinued"]
 
 
 def test_shared_id_kept_once_and_conflict_reported():
