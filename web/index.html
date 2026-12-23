@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Bank sorter</title>
+<meta name="claude:search" content="A RuneScape 3 bank sorter. Paste a list of items to see the natural groups they form and a sort into at most 15 bank tabs, then copy the result. A second view lists the natural groups of every bankable item in the game, with a search. Looks like the in-game bank window: brown stone, yellow text. Also called a bank tab organiser or item grouping tool.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@600&family=Nunito+Sans:wght@400;700&display=swap">
+<style>
+:root{color-scheme:dark;--stone:#2e261c;--panel:#463b2d;--slot:#372e22;--edge:#695a45;--ink:#f6eedd;--soft:#cdbfa5;--gold:#ffe14a;--red:#a3281c}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--stone);color:var(--ink);font:16px/1.5 "Nunito Sans",system-ui,sans-serif;overflow-x:clip}
+main,header>div{max-width:1240px;margin:auto;padding:0 16px}
+header{background:var(--red);border-bottom:4px solid #6d170e;padding:18px 0 0}
+h1,h2,h3{line-height:1.15;margin:0}
+h1{font-family:"Pixelify Sans","Trebuchet MS",sans-serif;font-weight:600;font-size:clamp(34px,7vw,50px);color:#fff;text-shadow:2px 2px 0 #3d0b06}
+h2{font-size:26px;color:var(--gold)}
+h3{font-size:19px;color:var(--gold);overflow-wrap:anywhere}
+p{margin:6px 0;max-width:68ch}
+.soft{color:var(--soft)}
+nav{display:flex;gap:6px;margin-top:16px}
+nav a{background:#6d170e;color:#fff;text-decoration:none;font-weight:700;padding:11px 14px;border-radius:8px 8px 0 0}
+nav a[aria-current=page]{background:var(--stone);color:var(--gold)}
+main{padding-block:20px 60px}
+#sort{display:grid;gap:22px}
+@media(min-width:900px){#sort{grid-template-columns:340px minmax(0,1fr);align-items:start}}
+label{font-weight:700;display:block;margin-bottom:4px}
+textarea,input{width:100%;font-size:16px;line-height:1.45;font-family:inherit;color:var(--ink);background:var(--slot);border:2px solid var(--edge);border-radius:6px;padding:10px;min-height:44px}
+textarea{height:210px;resize:vertical}
+button{font-weight:700;font-size:16px;line-height:1.2;font-family:inherit;color:var(--ink);background:var(--panel);border:2px solid var(--edge);border-radius:6px;min-height:44px;padding:8px 14px;cursor:pointer}
+button.main,button[aria-pressed=true]{background:var(--gold);border-color:var(--gold);color:#2b2208}
+:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+.field{margin-top:16px}
+.most{display:flex;align-items:center;gap:8px}
+.most output{font-size:22px;font-weight:700;width:2ch;text-align:center}
+.panels{display:grid;gap:12px;margin-top:14px}
+@media(min-width:620px){.panels{grid-template-columns:repeat(auto-fill,minmax(280px,1fr));align-items:start}}
+.panel{background:var(--panel);border:2px solid var(--edge);border-radius:8px;padding:12px}
+.head{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.head b{flex:none;font-size:20px;white-space:nowrap}
+.panel ul{list-style:none;margin:10px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:5px}
+.panel li{background:var(--slot);border-radius:4px;padding:3px 8px;font-size:15px;overflow-wrap:anywhere}
+.panel li.hit{background:var(--gold);color:#2b2208;font-weight:700}
+.panel button{margin-top:10px;width:100%}
+#unknown:empty,#picks:empty{display:none}
+#unknown{border:2px solid #e0705f;border-radius:8px;padding:12px;margin-top:14px}
+#unknown ul{list-style:none;padding:0;margin:8px 0 0;display:grid;gap:10px}
+</style>
+</head>
+<body>
+<header><div>
+  <h1>Bank sorter</h1>
+  <nav aria-label="Views"><a href="#list" id="go-list">Your list</a><a href="#game" id="go-game">Whole game</a></nav>
+</div></header>
+<main>
+  <p id="status" role="status">Loading the item data…</p>
+  <section id="sort" hidden>
+    <div>
+      <label for="items">Items, one per line</label>
+      <textarea id="items" spellcheck="false" autocapitalize="off" aria-describedby="hint"></textarea>
+      <p id="hint" class="soft">Replace the example with your own items. Amounts such as “x 250” are ignored.</p>
+      <div class="row"><button class="main" id="run">Sort my items</button><button id="clear">Clear</button><button id="example">Example</button></div>
+      <div class="field"><label for="add">Add an item by name</label><input id="add" autocomplete="off" placeholder="abyssal whip"><div class="row" id="picks"></div></div>
+      <div class="field"><label id="most-label">Most tabs to use</label>
+        <div class="most" role="group" aria-labelledby="most-label"><button id="fewer" aria-label="One tab fewer">−</button><output id="most">15</output><button id="more" aria-label="One tab more">+</button></div></div>
+    </div>
+    <div>
+      <div class="row" style="margin-top:0"><button id="show-natural" aria-pressed="true">Natural groups</button><button id="show-tabs" aria-pressed="false">Tabs</button><button id="copy">Copy</button></div>
+      <p id="about" role="status"></p>
+      <div id="unknown"></div>
+      <div class="panels" id="result"></div>
+    </div>
+  </section>
+  <section id="game" hidden>
+    <h2 id="game-title"></h2>
+    <p>These are the groups that all bankable items fall into before any merging into tabs. Names come from wiki categories, so a few fit loosely. Similar groups can share a name with a number.</p>
+    <div class="field" style="max-width:460px"><label for="find">Find an item or group</label><input id="find" autocomplete="off" placeholder="prayer potion"></div>
+    <p id="found" role="status"></p>
+    <div class="panels" id="groups"></div>
+  </section>
+</main>
+<script type="module">
+import { openData, readList, suggest, groupList, nameKey, MOST_ITEMS } from './grouping.js';
+
+const EXAMPLE = `Coins
+Air rune x 5000
+Law rune x 300
+Nature rune
+Blood rune
+Pure essence
+Super attack (3)
+Super strength (3)
+Prayer potion (4)
+Super restore (4)
+Saradomin brew (4)
+Clean ranarr
+Eye of newt
+Vial of water
+Ranarr seed
+Torstol seed
+Supercompost
+Spade
+Rake
+Shark
+Rocktail
+Raw lobster
+Lobster
+Abyssal whip
+Dragon scimitar
+Dragon boots
+Rune full helm
+Rune platebody
+Rune platelegs
+Dharok's helm
+Dharok's platebody
+Dharok's greataxe
+Bandos chestplate
+Bandos tassets
+Armadyl chestplate
+Armadyl helmet
+Rune arrow
+Magic shortbow
+Iron ore
+Coal
+Mithril ore
+Runite ore
+Iron bar
+Steel bar
+Rune bar
+Logs
+Yew logs
+Magic logs
+Oak plank
+Mahogany plank
+Uncut diamond
+Uncut dragonstone
+Onyx
+Amulet of glory (4)
+Ring of duelling (8)
+Games necklace (8)
+Varrock teleport
+Camelot teleport
+Bones
+Dragon bones
+Frost dragon bones
+Gold charm
+Crimson charm
+Spirit shards
+Pack yak pouch
+Hammer
+Tinderbox
+Chisel
+Clue scroll (hard)
+Casket (easy)
+Pale energy
+Incandescent energy
+Divine charge`;
+const FIRST = 24, PAGE = 200;
+const $ = (id) => document.getElementById(id);
+const KEY = 'bank-sorter';
+let db, result, state = { text: EXAMPLE, most: 15, view: 'natural' };
+
+// Text goes in with textContent, never as markup.
+function el(tag, text, props = {}) {
+  const e = Object.assign(document.createElement(tag), props);
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* storage is off */ } }
+function saved() { try { return JSON.parse(localStorage.getItem(KEY)) ?? {}; } catch { return {}; } }
+
+/** One group with its items, the first few shown and the rest a page at a time. */
+function panel(name, items, { note, first = FIRST, hits = new Set() } = {}) {
+  const box = el('article', undefined, { className: 'panel' });
+  const head = el('div', undefined, { className: 'head' });
+  head.append(el('h3', name), el('b', items.length.toLocaleString('en')));
+  box.append(head);
+  if (note) box.append(el('p', note, { className: 'soft' }));
+  const list = el('ul'), more = el('button');
+  const ordered = [...items.filter((i) => hits.has(i)), ...items.filter((i) => !hits.has(i))];
+  let shown = 0;
+  const show = (count) => {
+    list.append(...ordered.slice(shown, shown + count).map((i) =>
+      el('li', db.names[i], { className: hits.has(i) ? 'hit' : '' })));
+    shown = Math.min(shown + count, ordered.length);
+    more.hidden = shown === ordered.length;
+    more.textContent = `Show ${Math.min(PAGE, ordered.length - shown)} more`;
+  };
+  more.onclick = () => show(PAGE);
+  box.append(list, more);
+  show(first);
+  return box;
+}
+
+function run() {
+  const read = readList(db, state.text);
+  $('unknown').replaceChildren();
+  result = null;
+  if (read.items.length > MOST_ITEMS) {
+    $('result').replaceChildren();
+    $('about').textContent = `That is ${read.items.length.toLocaleString('en')} items. The most this page can sort at once is ${MOST_ITEMS.toLocaleString('en')}.`;
+    return;
+  }
+  result = { ...groupList(db, read.items, state.most), read };
+  drawUnknown(read.unknown);
+  draw();
+}
+
+function draw() {
+  $('most').textContent = state.most;
+  for (const v of ['natural', 'tabs']) $(`show-${v}`).setAttribute('aria-pressed', state.view === v);
+  $('show-natural').textContent = result ? `Natural groups (${result.natural.length})` : 'Natural groups';
+  $('show-tabs').textContent = result ? `Tabs (${result.tabs.length})` : 'Tabs';
+  if (!result) return;
+  const { natural, tabs, read } = result;
+  const count = read.items.length;
+  const again = read.repeats ? ` ${read.repeats} repeated ${read.repeats === 1 ? 'line was' : 'lines were'} counted once.` : '';
+  $('about').textContent = !count ? 'Add some items to see their groups.'
+    : (state.view === 'natural'
+      ? `${count} ${count === 1 ? 'item forms' : 'items form'} ${natural.length} natural ${natural.length === 1 ? 'group' : 'groups'}.`
+      : natural.length > state.most
+        ? `The ${natural.length} natural groups were joined, most alike first, to fit ${state.most} ${state.most === 1 ? 'tab' : 'tabs'}.`
+        : `Your items only form ${natural.length} natural ${natural.length === 1 ? 'group' : 'groups'}, so each gets its own tab.`) + again;
+  $('result').replaceChildren(...(state.view === 'natural'
+    ? natural.map((g) => panel(g.name, g.items))
+    : tabs.map((t, i) => panel(`${i + 1}. ${t.name}`, t.items,
+      { note: t.from.length > 1 ? `Joins ${t.from.map((g) => natural[g].name).join(', ')}` : '' }))));
+}
+
+function drawUnknown(unknown) {
+  if (!unknown.length) return;
+  const list = el('ul');
+  for (const text of unknown.slice(0, 30)) {
+    const row = el('li', text), picks = el('div', undefined, { className: 'row' });
+    for (const i of suggest(db, text, 3)) {
+      picks.append(el('button', db.names[i], { onclick: () => {
+        // Swap the text in place, so that the rest of its line stays.
+        state.text = state.text.replace(text, () => db.names[i]);
+        $('items').value = state.text;
+        save();
+        run();
+      } }));
+    }
+    row.append(picks);
+    list.append(row);
+  }
+  $('unknown').append(el('h3', `${unknown.length} not recognised`),
+    el('p', 'These were left out. They may be misspelt, removed from the game, or not bankable. Tap a suggestion to use it.'), list);
+  if (unknown.length > 30) $('unknown').append(el('p', `And ${unknown.length - 30} more.`));
+}
+
+function drawGame() {
+  const typed = nameKey($('find').value);
+  const everything = db.natural.map((g) => ({ g, hits: new Set() }));
+  let shown = everything;
+  if (typed) {
+    shown = db.natural.map((g) => ({ g, hits: new Set(g.items.filter((i) => nameKey(db.names[i]).includes(typed))) }))
+      .filter(({ g, hits }) => hits.size || nameKey(g.name).includes(typed))
+      .sort((a, b) => b.hits.size - a.hits.size);
+  }
+  const hits = shown.reduce((n, s) => n + s.hits.size, 0);
+  $('found').textContent = typed ? `${hits.toLocaleString('en')} matching items in ${shown.length} ${shown.length === 1 ? 'group' : 'groups'}.` : '';
+  $('groups').replaceChildren(...shown.map(({ g, hits: h }) => {
+    if (h.size) return panel(g.name, g.items, { hits: h, first: Math.min(Math.max(h.size, 8), FIRST) });
+    // Lead with the examples: the first items by name are often odd ones.
+    const lead = g.examples.map((name) => g.items.find((i) => db.names[i] === name));
+    const rest = new Set(lead);
+    return panel(g.name, [...lead, ...g.items.filter((i) => !rest.has(i))], { first: lead.length });
+  }));
+}
+
+function route() {
+  const game = location.hash === '#game';
+  $('sort').hidden = game;
+  $('game').hidden = !game;
+  $('go-list').toggleAttribute('aria-current', false);
+  $('go-game').toggleAttribute('aria-current', false);
+  $(game ? 'go-game' : 'go-list').setAttribute('aria-current', 'page');
+  if (game && !$('groups').childElementCount) drawGame();
+}
+
+function setText(text) { state.text = text; $('items').value = text; save(); run(); }
+
+async function load() {
+  const answer = await fetch('./groups.json');
+  if (!answer.ok) throw new Error(`groups.json: ${answer.status}`);
+  const reader = answer.body.getReader(), parts = [];
+  for (let size = 0; ;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    parts.push(value);
+    size += value.length;
+    $('status').textContent = `Loading the item data… ${(size / 1e6).toFixed(1)} MB`;
+  }
+  return openData(JSON.parse(await new Blob(parts).text()));
+}
+
+async function start(kept) {
+  state = { ...state, ...saved(), ...kept };
+  $('items').value = state.text;
+  window.claude?.hot?.snapshot?.(() => state);
+  try {
+    db = await load();
+  } catch (error) {
+    console.error(error);
+    $('status').textContent = 'The item data did not load. Check your connection and reload the page.';
+    return;
+  }
+  $('status').hidden = true;
+  $('game-title').textContent = `${db.n.toLocaleString('en')} items, ${db.natural.length} natural groups`;
+  $('items').oninput = () => { state.text = $('items').value; save(); };
+  $('run').onclick = () => {
+    $('about').textContent = 'Sorting…';
+    setTimeout(() => { run(); if (innerWidth < 900) $('show-natural').scrollIntoView({ block: 'start' }); }, 20);
+  };
+  $('clear').onclick = () => { setText(''); $('items').focus(); };
+  $('example').onclick = () => setText(EXAMPLE);
+  const most = (by) => { state.most = Math.min(15, Math.max(1, state.most + by)); state.view = 'tabs'; save(); run(); };
+  $('fewer').onclick = () => most(-1);
+  $('more').onclick = () => most(1);
+  for (const v of ['natural', 'tabs']) $(`show-${v}`).onclick = () => { state.view = v; save(); draw(); };
+  $('add').oninput = () => $('picks').replaceChildren(...suggest(db, $('add').value).map((i) =>
+    el('button', db.names[i], { onclick: () => {
+      setText(`${state.text.trimEnd()}\n${db.names[i]}`.trimStart());
+      $('add').value = '';
+      $('picks').replaceChildren();
+      $('add').focus();
+    } })));
+  $('copy').onclick = async () => {
+    if (!result) return;
+    const groups = state.view === 'tabs' ? result.tabs : result.natural;
+    const text = groups.map((g, i) => `${i + 1}. ${g.name}\n${g.items.map((x) => db.names[x]).join('\n')}`).join('\n\n');
+    try { await navigator.clipboard.writeText(text); $('copy').textContent = 'Copied'; }
+    catch { $('copy').textContent = 'Copy failed'; }
+    setTimeout(() => { $('copy').textContent = 'Copy'; }, 1500);
+  };
+  let wait;
+  $('find').oninput = () => { clearTimeout(wait); wait = setTimeout(drawGame, 200); };
+  addEventListener('hashchange', route);
+  run();
+  route();
+}
+if (window.claude?.hot?.ready) window.claude.hot.ready((d) => start(d ?? {})); else start({});
+</script>
+</body>
+</html>
