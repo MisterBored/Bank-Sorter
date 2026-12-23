@@ -27,7 +27,6 @@ import os
 import re
 import time
 import unicodedata
-from functools import lru_cache
 from pathlib import Path
 
 import mwparserfromhell
@@ -264,13 +263,6 @@ def write_json(path, data):
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
     tmp.replace(path)
-
-
-@lru_cache(maxsize=None)
-def load_wiki(path=DATA_DIR / "wiki.json"):
-    if not Path(path).exists():
-        raise SystemExit(f"No wiki data at {path}. Run: python wiki_data.py")
-    return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
 def main(argv=None):
