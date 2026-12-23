@@ -8,3 +8,4 @@ __pycache__/
 /bank_tabs.json
 /examples/made_up_*.json
 /examples/made_up_*.csv
+/web/groups.json

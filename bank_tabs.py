@@ -28,7 +28,8 @@ GENERIC_TAG = re.compile(
     r"^(items?|equipment|recipes|(un)?tradeable items|members' items|free-to-play items|(non-ge|grand exchange) items"
     r"|(stackable|lendable|interface) items|tierless equipment|typeless armour|degrading equipment"
     r"|group ironman storage|default|.* slot items|tier \d+ equipment"
-    r"|(items|recipes) (that|which|with|sold|dropped|on|from|by|reclaimable|requiring)\b.*|reclaimable from .*)$",
+    r"|(items|recipes) (that|which|with|sold|dropped|on|from|by|reclaimable|requiring|needed|creatable)\b.*|reclaimable from .*"
+    r"|pages using .*|announced items|adventurer's log items|(free-to-play|grand exchange) items that .*)$",
     re.IGNORECASE,
 )
 STOPWORDS = {"a", "an", "and", "for", "from", "in", "of", "on", "or", "the", "to", "with"}
