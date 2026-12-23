@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Bank sorter</title>
-<meta name="claude:search" content="A RuneScape 3 bank sorter. Paste a list of items to see the natural groups they form and sort them into any number of bank tabs from 1 to 15, then copy the result. A second view lists the natural groups of every bankable item in the game, with a search. Looks like the in-game bank window: brown stone, yellow text. Also called a bank tab organiser or item grouping tool.">
+<meta name="claude:search" content="A RuneScape 3 bank sorter. Paste a list of items to see the natural groups they form and sort them into any number of bank tabs from 1 to 15, then copy the result. Another view reads the items from screenshots or a recording of the bank, or live from a shared game window in the bank-sorter.html copy. A third lists the natural groups of every bankable item in the game, with a search. Looks like the in-game bank window: brown stone, yellow text. Also called a bank tab organiser or item grouping tool.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@600&family=Nunito+Sans:wght@400;700&display=swap">
 <style>
@@ -44,6 +44,22 @@ button.main,button[aria-pressed=true]{background:var(--gold);border-color:var(--
 .panel li{background:var(--slot);border-radius:4px;padding:3px 8px;font-size:15px;overflow-wrap:anywhere}
 .panel li.hit{background:var(--gold);color:#2b2208;font-weight:700}
 .panel button{margin-top:10px;width:100%}
+#read{display:grid;gap:22px}
+@media(min-width:900px){#read{grid-template-columns:minmax(0,2fr) minmax(0,3fr);align-items:start}}
+#preview{width:100%;border:2px solid var(--edge);border-radius:6px;margin-top:10px}
+.tick{display:flex;align-items:center;gap:10px;min-height:44px;margin-top:6px;font-weight:400}
+.tick input{width:22px;min-height:22px;margin:0;accent-color:var(--gold)}
+#check{border:2px solid #ff9d5c;border-radius:8px;padding:12px;margin-top:10px}
+.look{display:flex;gap:12px;align-items:flex-start;padding-top:12px}
+.look canvas,#found-list canvas,.choices canvas{flex:none;image-rendering:pixelated}
+.look>canvas{width:88px;height:72px;border-radius:4px}
+.choices{display:flex;flex-wrap:wrap;gap:6px}
+.choices button,#found-list li>button{display:flex;align-items:center;gap:6px;font-weight:400;font-size:15px;padding:3px 10px 3px 4px;text-align:left;overflow-wrap:anywhere}
+.choices button:last-child{padding-left:10px}
+#found-list{list-style:none;margin:14px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:6px}
+#found-list .choices{margin:6px 0 10px;padding-left:12px}
+#found-list li:has(.choices){width:100%}
+button:disabled{opacity:.5;cursor:default}
 #unknown:empty,#picks:empty{display:none}
 #unknown{border:2px solid #e0705f;border-radius:8px;padding:12px;margin-top:14px}
 #unknown ul{list-style:none;padding:0;margin:8px 0 0;display:grid;gap:10px}
@@ -52,7 +68,7 @@ button.main,button[aria-pressed=true]{background:var(--gold);border-color:var(--
 <body>
 <header><div>
   <h1>Bank sorter</h1>
-  <nav aria-label="Views"><a href="#list" id="go-list">Your list</a><a href="#game" id="go-game">Whole game</a></nav>
+  <nav aria-label="Views"><a href="#list" id="go-list">Your list</a><a href="#read" id="go-read">Read my bank</a><a href="#game" id="go-game">Whole game</a></nav>
 </div></header>
 <main>
   <p id="status" role="status">Loading the item data…</p>
@@ -73,6 +89,26 @@ button.main,button[aria-pressed=true]{background:var(--gold);border-color:var(--
       <div class="panels" id="result"></div>
     </div>
   </section>
+  <section id="read" hidden>
+    <div>
+      <h2>Read my bank</h2>
+      <p>This finds your items by their pictures while you scroll. It only looks: it never clicks or types in the game, and the pictures stay on your computer.</p>
+      <div class="row"><button class="main" id="share" hidden>Share the RuneScape window</button></div>
+      <p id="no-share" class="soft" hidden>To read your bank live as you scroll, open the file bank-sorter.html from your computer in Chrome or Edge. Pages shown inside Claude can’t see your screen.</p>
+      <div class="field"><label for="files">Or open screenshots or a screen recording</label><input type="file" id="files" accept="image/*,video/*" multiple></div>
+      <p class="soft">You can also paste or drop screenshots here.</p>
+      <p id="read-status" role="status"></p>
+      <canvas id="preview" hidden aria-label="The last picture, with a box around each item found"></canvas>
+    </div>
+    <div>
+      <h2 id="read-count" role="status"></h2>
+      <p id="read-notes"></p>
+      <div class="row"><button class="main" id="use-items">Sort these items</button><button id="forget">Start again</button></div>
+      <label class="tick"><input type="checkbox" id="placeholders"> Include empty placeholders</label>
+      <div id="check" hidden><h3 id="check-title"></h3><p>The picture was not clear enough. Pick the right item.</p><div id="check-list"></div></div>
+      <ul id="found-list"></ul>
+    </div>
+  </section>
   <section id="game" hidden>
     <h2 id="game-title"></h2>
     <p>These are the groups that all bankable items fall into before any merging into tabs. Names come from wiki categories, so a few fit loosely. Similar groups can share a name with a number.</p>
@@ -83,6 +119,7 @@ button.main,button[aria-pressed=true]{background:var(--gold);border-color:var(--
 </main>
 <script type="module">
 import { openData, readList, suggest, groupList, nameKey, MOST_ITEMS } from './grouping.js';
+import { setUpReader } from './read-view.js';
 
 const EXAMPLE = `Coins
 Air rune x 5000
@@ -268,19 +305,31 @@ function drawGame() {
 }
 
 function route() {
-  const game = location.hash === '#game';
-  $('sort').hidden = game;
-  $('game').hidden = !game;
-  $('go-list').toggleAttribute('aria-current', false);
-  $('go-game').toggleAttribute('aria-current', false);
-  $(game ? 'go-game' : 'go-list').setAttribute('aria-current', 'page');
-  if (game && !$('groups').childElementCount) drawGame();
+  const view = { '#game': 'game', '#read': 'read' }[location.hash] ?? 'sort';
+  for (const [section, link] of [['sort', 'go-list'], ['read', 'go-read'], ['game', 'go-game']]) {
+    $(section).hidden = section !== view;
+    if (section === view) $(link).setAttribute('aria-current', 'page');
+    else $(link).removeAttribute('aria-current');
+  }
+  if (view === 'game' && !$('groups').childElementCount) drawGame();
 }
 
 function setText(text) { state.text = text; $('items').value = text; save(); run(); }
 
+/** A data file: from inside the page in the one-file copy made by build_page.py, or from beside it. */
+async function openFile(name) {
+  const inside = document.getElementById(`file-${name}`);
+  return inside ? fetch(`data:application/octet-stream;base64,${inside.textContent.trim()}`) : fetch(`./${name}`);
+}
+
+function startWorker() {
+  const inside = document.getElementById('file-reader-worker.js');
+  if (!inside) return new Worker('./reader-worker.js', { type: 'module' });
+  return new Worker(URL.createObjectURL(new Blob([inside.textContent], { type: 'text/javascript' })));
+}
+
 async function load() {
-  const answer = await fetch('./groups.json');
+  const answer = await openFile('groups.json');
   if (!answer.ok) throw new Error(`groups.json: ${answer.status}`);
   const reader = answer.body.getReader(), parts = [];
   for (let size = 0; ;) {
@@ -344,6 +393,11 @@ async function start(kept) {
   };
   let wait;
   $('find').oninput = () => { clearTimeout(wait); wait = setTimeout(drawGame, 200); };
+  setUpReader({ $, el, db, open: openFile, startWorker, useItems: (items) => {
+    setText(items.map((i) => db.names[i]).join('\n'));
+    location.hash = '#list';
+    scrollTo(0, 0);
+  } });
   addEventListener('hashchange', route);
   run();
   route();

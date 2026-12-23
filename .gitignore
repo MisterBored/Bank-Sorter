@@ -9,3 +9,6 @@ __pycache__/
 /examples/made_up_*.json
 /examples/made_up_*.csv
 /web/groups.json
+/web/icons.webp
+/web/icons.json
+/bank-sorter.html
