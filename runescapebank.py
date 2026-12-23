@@ -65,19 +65,9 @@ def build_graph(items):
             G.add_edge(u, v, weight=w)
     return G
 
-# 5) Tune resolution to 15 communities
-def louvain_k(G, target=15, lo=0.2, hi=3.0, iters=12):
-    best = None
-    for _ in range(iters):
-        mid = (lo+hi)/2
-        comms = louvain_communities(G, weight="weight", resolution=mid)
-        k = len(comms)
-        best = (mid, comms)
-        if k == target: break
-        if k > target: lo = mid  # higher resolution → more communities; adjust if opposite on your graph
-        else:          hi = mid
-    return best
+# 5) Cluster into exactly 15 tabs, then export bank_tabs.csv and bank_tabs.json
+if __name__ == "__main__":
+    from bank_tabs import export_tabs, make_tabs
 
-# 6) Export
-# resolution, communities = louvain_k(G, target=15)
-# Produce mapping {item_id: tab_id} and write CSV/JSON
+    G = build_graph(tradeable)
+    export_tabs(G, make_tabs(G), "bank_tabs")
