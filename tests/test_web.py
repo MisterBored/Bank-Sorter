@@ -101,19 +101,32 @@ def test_natural_groups_follow_the_themes(js):
     names = [i["name"] for i in ITEMS]
     assert {g["name"]: {names[i] for i in g["items"]} for g in result["natural"]} == {
         theme: set(members) for theme, members in THEMES.items()}
-    # Four natural groups need only four tabs, although 15 are allowed.
-    assert [t["items"] for t in result["tabs"]] == [g["items"] for g in result["natural"]]
 
 
-@pytest.mark.parametrize("most", [1, 2, 3, 15])
-def test_tabs_hold_every_item_once_within_the_limit(js, most):
+@pytest.mark.parametrize("count", [1, 2, 3, 4, 7, 15, 50])
+def test_sorts_into_the_number_of_tabs_asked_for(js, count):
     n = len(ITEMS)
-    result = js(f"tools.groupList(db, [...Array({n}).keys()], {most})")
-    assert len(result["tabs"]) == min(most, len(result["natural"]))
+    result = js(f"tools.groupList(db, [...Array({n}).keys()], {count})")
+    assert len(result["tabs"]) == min(count, n)
+    assert all(t["items"] for t in result["tabs"])
     for groups in (result["natural"], result["tabs"]):
         assert sorted(i for g in groups for i in g["items"]) == list(range(n))
-    for tab in result["tabs"]:
-        assert sorted(tab["items"]) == sorted(i for g in tab["from"] for i in result["natural"][g]["items"])
+
+
+def test_tabs_are_not_limited_to_whole_natural_groups(js):
+    """a and b are close, c and d are close, and e sits between: its place can depend on the count."""
+    scores = [[0, .9, 0, 0, .3], [.9, 0, 0, 0, .3], [0, 0, 0, .9, .31], [0, 0, .9, 0, .31], [.3, .3, .31, .31, 0]]
+    split = {c: sorted(sorted(g) for g in js(f"tools.splitInto({scores}, 0.01, {c})")) for c in (2, 3, 5)}
+    assert split[2] == [[0, 1], [2, 3, 4]]
+    assert split[3] == [[0, 1], [2, 3], [4]]
+    assert split[5] == [[0], [1], [2], [3], [4]]
+
+
+def test_settling_moves_a_misplaced_item_and_empties_no_group(js):
+    links = "[[1,1],[0,1]],[[0,1],[2,1]],[[0,1],[1,1]],[[4,1]],[[3,1]]"
+    code = f"(owner => {{ tools.settle([{links}].map(l => new Map(l)), owner, 1); return owner; }})"
+    assert js(code.replace("[[1,1],[0,1]]", "[[1,1],[2,1]]") + "([0, 0, 1, 1, 1])") == [0, 0, 0, 1, 1]
+    assert len(set(js(code.replace("[[1,1],[0,1]]", "[[1,1],[2,1]]") + "([0, 0, 1, 2, 3])"))) == 4
 
 
 def test_empty_and_single_lists(js):

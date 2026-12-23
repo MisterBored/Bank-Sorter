@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Bank sorter</title>
-<meta name="claude:search" content="A RuneScape 3 bank sorter. Paste a list of items to see the natural groups they form and a sort into at most 15 bank tabs, then copy the result. A second view lists the natural groups of every bankable item in the game, with a search. Looks like the in-game bank window: brown stone, yellow text. Also called a bank tab organiser or item grouping tool.">
+<meta name="claude:search" content="A RuneScape 3 bank sorter. Paste a list of items to see the natural groups they form and sort them into any number of bank tabs from 1 to 15, then copy the result. A second view lists the natural groups of every bankable item in the game, with a search. Looks like the in-game bank window: brown stone, yellow text. Also called a bank tab organiser or item grouping tool.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@600&family=Nunito+Sans:wght@400;700&display=swap">
 <style>
@@ -63,7 +63,7 @@ button.main,button[aria-pressed=true]{background:var(--gold);border-color:var(--
       <p id="hint" class="soft">Replace the example with your own items. Amounts such as “x 250” are ignored.</p>
       <div class="row"><button class="main" id="run">Sort my items</button><button id="clear">Clear</button><button id="example">Example</button></div>
       <div class="field"><label for="add">Add an item by name</label><input id="add" autocomplete="off" placeholder="abyssal whip"><div class="row" id="picks"></div></div>
-      <div class="field"><label id="most-label">Most tabs to use</label>
+      <div class="field"><label id="most-label">Number of tabs</label>
         <div class="most" role="group" aria-labelledby="most-label"><button id="fewer" aria-label="One tab fewer">−</button><output id="most">15</output><button id="more" aria-label="One tab more">+</button></div></div>
     </div>
     <div>
@@ -172,12 +172,11 @@ function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catc
 function saved() { try { return JSON.parse(localStorage.getItem(KEY)) ?? {}; } catch { return {}; } }
 
 /** One group with its items, the first few shown and the rest a page at a time. */
-function panel(name, items, { note, first = FIRST, hits = new Set() } = {}) {
+function panel(name, items, { first = FIRST, hits = new Set() } = {}) {
   const box = el('article', undefined, { className: 'panel' });
   const head = el('div', undefined, { className: 'head' });
   head.append(el('h3', name), el('b', items.length.toLocaleString('en')));
   box.append(head);
-  if (note) box.append(el('p', note, { className: 'soft' }));
   const list = el('ul'), more = el('button');
   const ordered = [...items.filter((i) => hits.has(i)), ...items.filter((i) => !hits.has(i))];
   let shown = 0;
@@ -220,13 +219,10 @@ function draw() {
   $('about').textContent = !count ? 'Add some items to see their groups.'
     : (state.view === 'natural'
       ? `${count} ${count === 1 ? 'item forms' : 'items form'} ${natural.length} natural ${natural.length === 1 ? 'group' : 'groups'}.`
-      : natural.length > state.most
-        ? `The ${natural.length} natural groups were joined, most alike first, to fit ${state.most} ${state.most === 1 ? 'tab' : 'tabs'}.`
-        : `Your items only form ${natural.length} natural ${natural.length === 1 ? 'group' : 'groups'}, so each gets its own tab.`) + again;
+      : `${count} ${count === 1 ? 'item' : 'items'} sorted into ${tabs.length} ${tabs.length === 1 ? 'tab' : 'tabs'}.`) + again;
   $('result').replaceChildren(...(state.view === 'natural'
     ? natural.map((g) => panel(g.name, g.items))
-    : tabs.map((t, i) => panel(`${i + 1}. ${t.name}`, t.items,
-      { note: t.from.length > 1 ? `Joins ${t.from.map((g) => natural[g].name).join(', ')}` : '' }))));
+    : tabs.map((t, i) => panel(`${i + 1}. ${t.name}`, t.items))));
 }
 
 function drawUnknown(unknown) {
@@ -317,7 +313,17 @@ async function start(kept) {
   };
   $('clear').onclick = () => { setText(''); $('items').focus(); };
   $('example').onclick = () => setText(EXAMPLE);
-  const most = (by) => { state.most = Math.min(15, Math.max(1, state.most + by)); state.view = 'tabs'; save(); run(); };
+  let sorting;
+  const most = (by) => {
+    state.most = Math.min(15, Math.max(1, state.most + by));
+    state.view = 'tabs';
+    save();
+    $('most').textContent = state.most;
+    $('about').textContent = 'Sorting…';
+    // A big bank takes a moment, so wait for the last of several quick taps.
+    clearTimeout(sorting);
+    sorting = setTimeout(run, 250);
+  };
   $('fewer').onclick = () => most(-1);
   $('more').onclick = () => most(1);
   for (const v of ['natural', 'tabs']) $(`show-${v}`).onclick = () => { state.view = v; save(); draw(); };
