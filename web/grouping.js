@@ -218,10 +218,10 @@ export function louvain(links, resolution = 1) {
 
 /** Join the two most alike groups until at most `most` remain. Groups are lists of places in `scores`. */
 export function joinDown(scores, groups, most) {
-  const parts = groups.map((g, i) => ({ from: [i], members: [...g] }));
+  const parts = groups.map((g) => [...g]);
   const between = (a, b) => {
     let sum = 0;
-    for (const x of a.members) for (const y of b.members) sum += scores[x][y];
+    for (const x of a) for (const y of b) sum += scores[x][y];
     return sum;
   };
   const sums = parts.map((a) => parts.map((b) => (a === b ? 0 : between(a, b))));
@@ -229,16 +229,14 @@ export function joinDown(scores, groups, most) {
     let best = [-1, 0, 1];
     for (let a = 0; a < parts.length; a++) {
       for (let b = a + 1; b < parts.length; b++) {
-        const p = parts[a].members.length, q = parts[b].members.length;
+        const p = parts[a].length, q = parts[b].length;
         // Average score, held down for big pairs so that no tab swallows the rest.
         const value = sums[a][b] / (p * q) * (1 / p + 1 / q);
         if (value > best[0]) best = [value, a, b];
       }
     }
     const [, a, b] = best;
-    const gone = parts[b];
-    parts[a].from.push(...gone.from);
-    parts[a].members.push(...gone.members);
+    parts[a].push(...parts[b]);
     sums.forEach((row, i) => { if (i !== a) { row[a] += row[b]; sums[a][i] = row[a]; } });
     sums[a][a] = 0;
     parts.splice(b, 1);
@@ -246,6 +244,70 @@ export function joinDown(scores, groups, most) {
     sums.forEach((row) => row.splice(b, 1));
   }
   return parts;
+}
+
+// From fine to broad: how many matches each item keeps, and how much strong ones count for.
+// Broad settings bring out big themes, which is what a small number of tabs needs.
+const VIEWS = [[8, 3], [8, 2], [8, 1], [15, 1], [25, 1], [50, 1]];
+
+/**
+ * Sort the items into exactly `count` groups (one per item when there are fewer items).
+ * Every count is sorted from scratch: take the view of the items that falls apart
+ * into about that many groups, fix the number, then let each item move to the
+ * group it fits best.
+ */
+export function splitInto(scores, minWeight, count) {
+  const wanted = Math.min(count, scores.length);
+  const size = (owner) => new Set(owner).size;
+  let best = null;
+  const consider = (links, resolution) => {
+    const owner = louvain(links, resolution);
+    const found = size(owner);
+    const off = Math.abs(Math.log(found / wanted));
+    if (!best || off < best.off) best = { links, resolution, owner, found, off };
+    return found;
+  };
+  for (const [keep, power] of VIEWS) consider(strongest(scores, minWeight, keep, power), 1);
+  if (best.found < wanted) {
+    // Too few even in the closest view: ask for smaller groups. In the end each item is alone.
+    const links = strongest(scores, minWeight);
+    best = null;
+    for (let resolution = 1; ; resolution *= 1.25) {
+      const found = consider(links, resolution);
+      if (found >= wanted) { best = { links, resolution, owner: louvain(links, resolution) }; break; }
+    }
+  }
+  const groups = new Map();
+  best.owner.forEach((g, x) => (groups.has(g) ? groups.get(g).push(x) : groups.set(g, [x])));
+  const owner = [];
+  joinDown(scores, [...groups.values()], wanted).forEach((members, g) => members.forEach((x) => { owner[x] = g; }));
+  settle(best.links, owner, best.resolution);
+  const result = Array.from({ length: wanted }, () => []);
+  owner.forEach((g, x) => result[g].push(x));
+  return result;
+}
+
+/** Move items between groups, in place, while that raises modularity. No group is emptied. */
+export function settle(links, owner, resolution) {
+  const degree = links.map((m) => [...m.values()].reduce((a, b) => a + b, 0));
+  const total = degree.reduce((a, b) => a + b, 0);
+  if (!total) return;
+  const sum = [], members = [];
+  owner.forEach((g, x) => { sum[g] = (sum[g] ?? 0) + degree[x]; members[g] = (members[g] ?? 0) + 1; });
+  for (let again = true; again;) {
+    again = false;
+    for (let x = 0; x < owner.length; x++) {
+      if (members[owner[x]] === 1) continue;
+      const from = owner[x], to = new Map([[from, 0]]);
+      for (const [y, w] of links[x]) to.set(owner[y], (to.get(owner[y]) ?? 0) + w);
+      sum[from] -= degree[x];
+      const gain = (g) => to.get(g) - resolution * sum[g] * degree[x] / total;
+      let into = from;
+      for (const g of to.keys()) if (gain(g) > gain(into) + 1e-12) into = g;
+      sum[into] += degree[x];
+      if (into !== from) { owner[x] = into; members[from]--; members[into]++; again = true; }
+    }
+  }
 }
 
 /** Name groups after wiki categories that are common inside and rare outside, else a shared word. */
@@ -288,23 +350,21 @@ function nameGroups(db, groups) {
 
 /**
  * Group a list of items (numbers from readList).
- * Returns { natural: [{name, items}], tabs: [{name, items, from}] }, largest first;
- * `from` holds the places in `natural` that a tab is made of.
+ * Returns { natural, tabs }, each a list of {name, items}, largest first: the groups
+ * the items fall into by themselves, and a separate sort into `count` tabs.
  */
-export function groupList(db, items, most = 15) {
+export function groupList(db, items, count = 15) {
   if (!items.length) return { natural: [], tabs: [] };
   if (items.length > MOST_ITEMS) throw new RangeError(`cannot group more than ${MOST_ITEMS} items`);
   const scores = scoreList(db, items);
   const owner = louvain(strongest(scores, db.minWeight));
   const found = new Map();
   owner.forEach((g, x) => (found.has(g) ? found.get(g).push(x) : found.set(g, [x])));
-  const bySize = (a, b) => b.length - a.length || a[0] - b[0];
-  const groups = [...found.values()].sort(bySize);
-  const parts = joinDown(scores, groups, most).sort((a, b) => bySize(a.members, b.members));
-  const toItems = (g) => g.map((x) => items[x]);
-  const name = (gs) => { const names = nameGroups(db, gs); return gs.map((g, i) => ({ name: names[i], items: g })); };
-  return {
-    natural: name(groups.map(toItems)),
-    tabs: name(parts.map((p) => toItems(p.members))).map((t, i) => ({ ...t, from: parts[i].from })),
+  const finish = (groups) => {
+    const sorted = groups.map((g) => g.sort((a, b) => a - b).map((x) => items[x]))
+      .sort((a, b) => b.length - a.length || items.indexOf(a[0]) - items.indexOf(b[0]));
+    const names = nameGroups(db, sorted);
+    return sorted.map((g, i) => ({ name: names[i], items: g }));
   };
+  return { natural: finish([...found.values()]), tabs: finish(splitInto(scores, db.minWeight, count)) };
 }
