@@ -80,9 +80,12 @@ function findItem(db, text) {
   return undefined;
 }
 
+const CUT_SHORT = 'the rest of a list that was cut short';
+
 /**
  * Read a pasted list: one item per line, or several split by commas, semicolons
- * or tabs. Amounts are ignored. A line of digits only is an item id.
+ * or tabs. Amounts are ignored. A line of digits only is an item id, and a line
+ * from the BankList plugin holds many.
  */
 export function readList(db, text) {
   const items = new Set(), unknown = [];
@@ -91,6 +94,22 @@ export function readList(db, text) {
   for (const line of text.split(/\r?\n/)) {
     const whole = line.trim();
     if (!whole) continue;
+    if (whole.startsWith('bank-ids:')) {
+      // From the BankList plugin: "bank-ids: 385 995 end", in one or more pieces.
+      for (const piece of whole.split('bank-ids:').slice(1)) {
+        const ids = piece.match(/\d+/g) ?? [];
+        if (!/\bend\s*$/.test(piece)) {
+          ids.pop();  // cut short, so the last number may be incomplete
+          unknown.push(CUT_SHORT);
+        }
+        for (const id of ids) {
+          const item = db.byId.get(id);
+          if (item === undefined) unknown.push(`item number ${id}`);
+          else add(item);
+        }
+      }
+      continue;
+    }
     const direct = /^\d+$/.test(whole) ? db.byId.get(whole) : findItem(db, whole);
     if (direct !== undefined) { add(direct); continue; }
     // Digits in a split line are amounts or tab numbers, not ids.
@@ -107,6 +126,7 @@ export function readList(db, text) {
 
 /** Items whose names best fit what was typed: whole words, word starts, then small typos. */
 export function suggest(db, text, count = 6) {
+  if (text === CUT_SHORT || /^item number \d+$/.test(text)) return [];
   const typed = nameKey(text).split(' ').filter(Boolean);
   if (!typed.length) return [];
   const score = new Map();

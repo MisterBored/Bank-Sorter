@@ -133,3 +133,18 @@ def test_empty_and_single_lists(js):
     assert js("tools.groupList(db, [])") == {"natural": [], "tabs": []}
     assert [t["items"] for t in js("tools.groupList(db, [3])")["tabs"]] == [[3]]
     assert js("tools.louvain([new Map(), new Map()])") == [0, 1]
+
+
+def test_reads_the_list_from_the_plugin(js):
+    ids = {i["name"]: i["id"] for i in ITEMS}
+    text = f"bank-ids: {ids['Lobster']} {ids['Coal']} endbank-ids: {ids['Tuna']} 999999 end\nCoal"
+    out = js(f"(r => ({{...r, names: r.items.map(i => db.names[i])}}))(tools.readList(db, {json.dumps(text)}))")
+    assert out["names"] == ["Lobster", "Coal", "Tuna"]
+    assert out["unknown"] == ["item number 999999"] and out["repeats"] == 1
+    assert js("tools.suggest(db, 'item number 999999')") == []
+
+
+def test_a_cut_plugin_list_does_not_add_a_wrong_item(js):
+    ids = {i["name"]: i["id"] for i in ITEMS}
+    out = js(f"tools.readList(db, 'bank-ids: {ids['Lobster']} 1')")
+    assert len(out["items"]) == 1 and out["unknown"] == ["the rest of a list that was cut short"]
