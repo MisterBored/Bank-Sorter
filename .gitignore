@@ -1,4 +1,6 @@
-data/cache/
+/data/cache/
+/data/wiki_cache.jsonl
+/data/*.tmp
 __pycache__/
 .pytest_cache/
 /bank_tabs.csv

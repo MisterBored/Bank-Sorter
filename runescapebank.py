@@ -25,18 +25,7 @@ def ge_items():
 
 tradeable = ge_items()
 
-# 2) Pull wiki metadata helpers (MediaWiki Action API)
-WIKI_API = "https://runescape.fandom.com/api.php"  # swap to RS wiki if you have access
-def page_meta(title):
-    r = requests.get(WIKI_API, params={
-        "action":"query","prop":"categories|links|templates",
-        "titles": title, "cllimit":"max","pllimit":"max","tllimit":"max","format":"json"
-    }).json()
-    page = next(iter(r["query"]["pages"].values()))
-    cats = {c['title'] for c in page.get('categories', []) if not c['title'].startswith('Category:Pages')}
-    links = {l['title'] for l in page.get('links', [])}
-    temps = {t['title'] for t in page.get('templates', [])}
-    return {"cats":cats, "links":links, "temps":temps}
+# 2) Wiki data comes from data/wiki.json, saved by: python wiki_data.py
 
 # 3-4) Score every item against every other (weights: association_weights.toml)
 def build_graph(items):
