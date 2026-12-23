@@ -1,5 +1,6 @@
-"""Save runescape.wiki categories, templates and links for every item.
+"""Save runescape.wiki categories, templates, links and recipes for every item.
 
+    pip install requests mwparserfromhell
     python wiki_data.py                      # reads data/items.json
     python wiki_data.py --items my_list.csv  # any .json, .csv or .txt list
     python wiki_data.py --items ge           # the item list in runescapebank.py
@@ -9,18 +10,27 @@ command again after an interruption only requests what is left. Delete that file
 to fetch everything afresh.
 
 Outputs:
-    data/wiki.json          {item name: {page, categories, templates, links}}
+    data/wiki.json          {item name: {page, categories, templates, links, recipes}}
     data/wiki_summary.json  counts, and the names that have no wiki page
+
+Different items can share a name. The name then holds the page titled exactly
+that, or else the first item's page, and each other page is saved under its own
+title. To find an item, look up its wiki_page first and then its name.
+
+"links" are the ones written in the article itself. Links that templates add
+(navigation boxes, drop tables) are left out; "templates" shows which are used.
 """
 import argparse
 import csv
 import json
 import os
+import re
 import time
 import unicodedata
 from functools import lru_cache
 from pathlib import Path
 
+import mwparserfromhell
 import requests
 
 WIKI_API = "https://runescape.wiki/api.php"
@@ -29,7 +39,8 @@ USER_AGENT = os.environ.get("WIKI_USER_AGENT", "rs3-item-data-collector/1.0")
 BATCH_SIZE = 50  # MediaWiki's limit on titles per request for ordinary clients
 DATA_DIR = Path(__file__).parent / "data"
 RETRY_CODES = {"maxlag", "ratelimited", "readonly"}
-FIELDS = ("categories", "templates", "links")
+API_FIELDS = ("categories", "templates")
+FIELDS = (*API_FIELDS, "links")
 
 
 class WikiError(RuntimeError):
@@ -67,15 +78,50 @@ def request_json(session, params, api=WIKI_API, tries=6, backoff=2.0, sleep=time
     raise WikiError(f"Gave up after {tries} tries: {problem}")
 
 
+def parse_links(code):
+    """Return the article titles linked from parsed wikitext, including {{plink|Item}}."""
+    targets = [str(l.title) for l in code.filter_wikilinks()]
+    targets += [str(t.get(1).value) for t in code.filter_templates()
+                if str(t.name).strip().lower() in ("plink", "plinkp", "ilink") and t.has(1)]
+    links = set()
+    for target in targets:
+        title = clean_name(target.split("#")[0].replace("_", " "))
+        # A colon followed by no space marks a namespace or language, e.g. File:Coal.png
+        if title and has_legal_title(title) and not re.match(r":|[^:]*:\S", title):
+            links.add(title[0].upper() + title[1:])
+    return links
+
+
+def parse_recipes(code):
+    """Return [{product, materials, skills}] from parsed Infobox Recipe templates."""
+    recipes = []
+    for t in code.filter_templates():
+        if str(t.name).strip().lower().replace("_", " ") != "infobox recipe":
+            continue
+        values = {str(p.name).strip().lower(): clean_name(p.value.strip_code()) for p in t.params}
+
+        def numbered(prefix):  # mat1, mat2, ... but not mat1qty or mat1type
+            keys = [k for k in values if k.startswith(prefix) and k[len(prefix):].isdecimal()]
+            keys.sort(key=lambda k: int(k[len(prefix):]))
+            return list(dict.fromkeys(values[k] for k in keys if values[k]))
+
+        products, materials = numbered("output"), numbered("mat")
+        if products and materials:
+            recipe = {"product": products[0], "materials": materials, "skills": numbered("skill")}
+            if recipe not in recipes:
+                recipes.append(recipe)
+    return recipes
+
+
 def fetch_batch(names, get, pause=lambda: None):
     """Return {name: record} for up to 50 names. `get` maps params to a response."""
     params = {
         "action": "query", "format": "json", "formatversion": 2, "maxlag": 5,
         "redirects": 1, "titles": "|".join(names),
-        "prop": "categories|links|templates",
-        "cllimit": "max", "pllimit": "max", "tllimit": "max",
+        "prop": "categories|templates|revisions",
+        "rvprop": "content", "rvslots": "main",
+        "cllimit": "max", "tllimit": "max",
         "clshow": "!hidden",  # maintenance categories say nothing about the item
-        "plnamespace": 0,     # article links only
         "tlnamespace": 10,
     }
     moved, pages, cont = {}, {}, {}
@@ -86,10 +132,14 @@ def fetch_batch(names, get, pause=lambda: None):
             for m in query.get(kind, []):
                 moved[m["from"]] = m["to"]
         for p in query.get("pages", []):
-            page = pages.setdefault(p["title"], {"found": True, **{f: set() for f in FIELDS}})
+            page = pages.setdefault(p["title"], {"found": True, "recipes": [], **{f: set() for f in FIELDS}})
             if p.get("missing") or p.get("invalid"):
                 page["found"] = False
-            for f in FIELDS:
+            for rev in p.get("revisions", []):
+                code = mwparserfromhell.parse(rev["slots"]["main"]["content"])
+                page["recipes"] = parse_recipes(code)
+                page["links"] = parse_links(code)
+            for f in API_FIELDS:
                 page[f].update(x["title"] for x in p.get(f, []))
         # One response holds a limited number of entries across the whole batch.
         cont = data.get("continue")
@@ -107,7 +157,8 @@ def fetch_batch(names, get, pause=lambda: None):
         if page is None:  # never report an unanswered title as "no page"
             raise WikiError(f"The wiki's answer left out {name!r}")
         out[name] = {"page": title if page["found"] else None,
-                     **{f: sorted(page[f]) for f in FIELDS}}
+                     **{f: sorted(page[f]) for f in FIELDS},
+                     "recipes": page["recipes"]}
     return out
 
 
@@ -135,6 +186,19 @@ def load_cache(path):
     return cache
 
 
+def key_items(items):
+    """Map each output key to the wiki title to read, given (name, title) pairs."""
+    titles = {title for _, title in items}
+    keys = {}
+    for name, title in items:
+        keys.setdefault(name, clean_name(name) if clean_name(name) in titles else title)
+    covered = set(keys.values())
+    for _, title in items:
+        if title not in covered:
+            keys[title] = title
+    return keys
+
+
 def collect(names, cache_path, api=WIKI_API, delay=1.0, sleep=time.sleep, log=print):
     """Return {name: record} for every name, fetching only what the cache lacks."""
     names = list(dict.fromkeys(names))
@@ -142,7 +206,7 @@ def collect(names, cache_path, api=WIKI_API, delay=1.0, sleep=time.sleep, log=pr
     cache_path.parent.mkdir(parents=True, exist_ok=True)
     cache = load_cache(cache_path)
     todo = [n for n in names if n not in cache and has_legal_title(n)]
-    log(f"{len(names)} items: {len(names) - len(todo)} already done, {len(todo)} to fetch")
+    log(f"{len(names)} pages: {len(names) - len(todo)} already done, {len(todo)} to fetch")
 
     session = requests.Session()
     session.headers["User-Agent"] = USER_AGENT
@@ -158,43 +222,48 @@ def collect(names, cache_path, api=WIKI_API, delay=1.0, sleep=time.sleep, log=pr
             f.flush()
             cache.update(batch)
             log(f"  {min(i + BATCH_SIZE, len(todo))}/{len(todo)}")
-    no_page = {"page": None, **{f: [] for f in FIELDS}}
+    no_page = {"page": None, **{f: [] for f in FIELDS}, "recipes": []}
     return {n: cache.get(n, no_page) for n in names}
 
 
 def load_items(source):
-    """Return item names from .json (objects or strings), .csv (name column), .txt or 'ge'."""
+    """Return (name, wiki title) pairs from .json, .csv, .txt or 'ge'.
+
+    Rows may carry a wiki_page; otherwise the name is taken as the title.
+    """
     if str(source) == "ge":
         from runescapebank import tradeable  # downloads the Grand Exchange list on import
-        names = tradeable["name"].tolist()
+        rows = tradeable.to_dict("records")
     else:
         path = Path(source)
         if not path.exists():
             raise SystemExit(f"No item list at {path}. Pass --items FILE, or --items ge.")
         if path.suffix == ".csv":
             with path.open(encoding="utf-8-sig", newline="") as f:
-                names = [row["name"] for row in csv.DictReader(f)]
+                rows = list(csv.DictReader(f))
         elif path.suffix == ".txt":
-            names = path.read_text(encoding="utf-8").splitlines()
+            rows = path.read_text(encoding="utf-8").splitlines()
         else:
             rows = json.loads(path.read_text(encoding="utf-8"))
-            names = [r["name"] if isinstance(r, dict) else r for r in rows]
-    return [n for n in map(clean_name, names) if n]
+    rows = [r if isinstance(r, dict) else {"name": r} for r in rows]
+    return [(r["name"], clean_name(r.get("wiki_page") or r["name"]))
+            for r in rows if r["name"].strip()]
 
 
-def summarise(wiki, api):
+def summarise(items, wiki, api):
     missing = sorted(n for n, r in wiki.items() if r["page"] is None)
     # Usually a disambiguation page, or an item sharing a name with something else.
     no_infobox = sorted(n for n, r in wiki.items() if r["page"] is not None
                         and not any(t.startswith("Template:Infobox") for t in r["templates"]))
-    return {"source": api, "items": len(wiki), "with_page": len(wiki) - len(missing),
-            "no_page": len(missing), "page_without_infobox": len(no_infobox),
+    return {"source": api, "items": len(items), "entries": len(wiki),
+            "with_page": len(wiki) - len(missing), "no_page": len(missing),
+            "page_without_infobox": len(no_infobox),
             "no_page_names": missing, "page_without_infobox_names": no_infobox}
 
 
 def write_json(path, data):
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
     tmp.replace(path)
 
 
@@ -214,15 +283,17 @@ def main(argv=None):
     ap.add_argument("--api", default=WIKI_API)
     args = ap.parse_args(argv)
 
-    names = load_items(args.items)
+    items = load_items(args.items)
+    keys = key_items(items)
     try:
-        wiki = collect(names, args.out / "wiki_cache.jsonl", api=args.api, delay=args.delay)
+        pages = collect(keys.values(), args.out / "wiki_cache.jsonl", api=args.api, delay=args.delay)
     except WikiError as e:
         raise SystemExit(f"Stopped: {e}\nFinished batches are saved. Run again to resume.")
-    summary = summarise(wiki, args.api)
+    wiki = {key: pages[title] for key, title in keys.items()}
+    summary = summarise(items, wiki, args.api)
     write_json(args.out / "wiki.json", wiki)
     write_json(args.out / "wiki_summary.json", summary)
-    print(f"Saved {summary['items']} items: {summary['with_page']} with a wiki page, "
+    print(f"Saved {summary['entries']} entries for {summary['items']} items: {summary['with_page']} with a wiki page, "
           f"{summary['no_page']} without, "
           f"{summary['page_without_infobox']} whose page has no infobox.")
 

@@ -1,21 +1,36 @@
 {
  "_note": "SAMPLE DATA. Hand-written for tests, not fetched from runescape.wiki. Do not use for sorting.",
- "redirects": {"Sample old sword": "Sample sword"},
+ "redirects": {
+  "Sample old sword": "Sample sword"
+ },
  "pages": {
   "Sample sword": {
-   "categories": ["Category:Sample melee weapons", "Category:Sample tradeable items"],
-   "templates": ["Template:Infobox Item", "Template:Infobox Bonuses"],
-   "links": ["Sample bar", "Sample smithing", "Sample shield"]
+   "categories": [
+    "Category:Sample melee weapons",
+    "Category:Sample tradeable items"
+   ],
+   "templates": [
+    "Template:Infobox Item",
+    "Template:Infobox Bonuses"
+   ],
+   "wikitext": "{{Switch infobox|item1 =\n{{Infobox Recipe\n|skill1 = Smithing\n|skill1lvl = 5\n|mat1 = Sample bar\n|mat1qty = 2\n|mat2 = [[Sample hilt]] <!-- note -->\n|output1 = Sample sword\n}}\n|item2 = {{Infobox Recipe|skill1 = Smithing|skill2 = Magic|mat1 = Sample bar|output1 = Sample sword}}\n}}\n{{Infobox Recipe|mat1 = |output1 = }}\n[[sample_shield#Uses|a shield]] {{plink|Sample bar}} [[File:Sample.png]] [[Category:Sample]]"
   },
   "Sample bar": {
-   "categories": ["Category:Sample materials", "Category:Sample tradeable items"],
-   "templates": ["Template:Infobox Item"],
-   "links": ["Sample sword", "Sample smithing"]
+   "categories": [
+    "Category:Sample materials",
+    "Category:Sample tradeable items"
+   ],
+   "templates": [
+    "Template:Infobox Item"
+   ],
+   "wikitext": "[[Sample sword]]"
   },
   "Sample ambiguous": {
-   "categories": ["Category:Sample disambiguation"],
+   "categories": [
+    "Category:Sample disambiguation"
+   ],
    "templates": [],
-   "links": ["Sample sword"]
+   "wikitext": "[[Sample sword]]"
   }
  }
 }

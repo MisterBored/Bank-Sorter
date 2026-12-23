@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 import wiki_data
 
 SAMPLE = json.loads((Path(__file__).parent / "sample_wiki.json").read_text())
-PROPS = ("categories", "links", "templates")
+PROPS = ("categories", "templates")
 
 
 def answer(q):
@@ -35,9 +35,12 @@ def answer(q):
             out["pages"].append({"title": t, "missing": True})
         else:
             prop = PROPS[step]
-            out["pages"].append({"title": t, prop: [{"title": x} for x in page[prop]]})
+            entry = {"title": t, prop: [{"title": x} for x in page[prop]]}
+            if step == 0:
+                entry["revisions"] = [{"slots": {"main": {"content": page.get("wikitext", "")}}}]
+            out["pages"].append(entry)
     data = {"query": out}
-    if step < 2:
+    if step < 1:
         data["continue"] = {"sample_step": step + 1, "continue": "||"}
     return data
 
@@ -76,11 +79,26 @@ def run(wiki, names, tmp_path, sleeps=None):
 def test_merges_continuation_redirects_and_missing(wiki, tmp_path):
     got = run(wiki, ["Sample sword", "sample old sword", "Sample old sword", "Sample nothing"], tmp_path)
     sword = SAMPLE["pages"]["Sample sword"]
+    assert got["Sample sword"]["links"] == ["Sample bar", "Sample hilt", "Sample shield"]
     for name in ("Sample sword", "sample old sword", "Sample old sword"):
         assert got[name]["page"] == "Sample sword"
         for f in PROPS:
             assert got[name][f] == sorted(sword[f])
-    assert got["Sample nothing"] == {"page": None, "categories": [], "templates": [], "links": []}
+    assert got["Sample nothing"] == {"page": None, "categories": [], "templates": [], "links": [], "recipes": []}
+
+
+def test_recipes(wiki, tmp_path):
+    assert run(wiki, ["Sample sword"], tmp_path)["Sample sword"]["recipes"] == [
+        {"product": "Sample sword", "materials": ["Sample bar", "Sample hilt"], "skills": ["Smithing"]},
+        {"product": "Sample sword", "materials": ["Sample bar"], "skills": ["Smithing", "Magic"]}]
+
+
+def test_shared_names_keep_every_page():
+    items = [("Vial", "Vial (quest)"), ("Vial", "Vial"), ("Dose (3)", "Dose"), ("Dose (4)", "Dose"),
+             ("Key", "Key (a)"), ("Key", "Key (b)")]
+    assert wiki_data.key_items(items) == {
+        "Vial": "Vial", "Vial (quest)": "Vial (quest)", "Dose (3)": "Dose", "Dose (4)": "Dose",
+        "Key": "Key (a)", "Key (b)": "Key (b)"}
 
 
 def test_batches_and_pauses(wiki, tmp_path):
@@ -132,7 +150,7 @@ def test_illegal_title_is_not_requested(wiki, tmp_path):
 
 
 @pytest.mark.parametrize("name,text", [
-    ("items.json", '[{"id": 1, "name": "Sample  bar", "tradeable": true}, {"id": 2, "name": "Sample ambiguous"}]'),
+    ("items.json", '[{"id": 1, "name": "Sample bar", "wiki_page": "Sample  bar"}, {"id": 2, "name": "Sample ambiguous"}]'),
     ("items.csv", "id,name\n1,Sample bar\n2,Sample ambiguous\n"),
     ("items.txt", "Sample bar\n\nSample ambiguous\n"),
 ])

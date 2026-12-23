@@ -4,7 +4,7 @@ import pandas as pd
 import networkx as nx
 from tqdm import tqdm
 from networkx.algorithms.community import louvain_communities  # NetworkX ≥3.0
-from wiki_data import clean_name, load_wiki
+from wiki_data import load_wiki
 
 # 1) Enumerate tradeable items from GE
 def ge_items():
@@ -27,7 +27,7 @@ tradeable = ge_items()
 
 # 2) Wiki metadata, saved from runescape.wiki by: python wiki_data.py
 def page_meta(title):
-    page = load_wiki().get(clean_name(title), {})
+    page = load_wiki().get(title, {})
     cats = {c for c in page.get("categories", []) if not c.startswith('Category:Pages')}
     return {"cats":cats, "links":set(page.get("links", [])), "temps":set(page.get("templates", []))}
 
