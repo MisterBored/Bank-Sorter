@@ -22,8 +22,11 @@ SAMPLE = [
     row("Sample quest prop", [4], bankable=False),
     row("Sample removed hat", [5], json='{"removal_date": "[[1 May]] [[2010]]"}'),
     row("Sample without id", None),
-    row("Sample token", [6], json="{&quot;tradeable&quot;: &quot;restricted&quot;}"),
+    row("Sample token", [6], json="{&quot;tradeable&quot;: &quot;[[restricted trade items|restricted]]&quot;}"),
     row("Sample mystery", [7], tradeable=None),
+    row("Sample dungeon axe", [8], json='{"restriction": "dungeoneering"}'),
+    row("Sample gone boots", [10], json='{"restriction": "removed"}'),
+    row("Sample table", [11], tradeable=False),
 ]
 
 
@@ -70,15 +73,19 @@ def fetcher(tmp_path, session, **kw):
 
 
 def test_build_items_and_summary():
-    items, gaps = b.build_items(SAMPLE)
-    assert [i["id"] for i in items] == [1, 2, 3, 6, 7]
-    assert [i["tradeable"] for i in items] == [True, False, False, False, None]
-    assert items[3]["restricted_trade"]
-    assert gaps["excluded_rows"] == {"marked not bankable": 1, "removed from the game": 1}
+    ge = {"Sample sword": 1, "Sample removed hat": 5, "Sample lost": 9, "Sample table": 11}
+    items, gaps = b.build_items(SAMPLE, ge)
+    assert {i["id"]: i["tradeable"] for i in items} == {
+        1: True, 2: False, 3: False, 6: False, 7: None, 9: True, 11: True}
+    assert [i["id"] for i in items if i["restricted_trade"]] == [6]
+    assert gaps["excluded_rows"] == {"marked not bankable": 1, "removed from the game": 2,
+                                     "exists only inside Daemonheim": 1}
     assert gaps["bankable_rows_without_id"] == ["Sample without id"]
-    s = b.summarise(items, gaps, {"Sample sword": 1, "Sample lost": 9})
-    assert (s["total"], s["tradeable"], s["untradeable"], s["tradeable_unknown"]) == (5, 1, 3, 1)
-    assert s["gaps"]["grand_exchange_items_missing"] == {"Sample lost": 9}
+    assert gaps["added_from_grand_exchange_without_wiki_row"] == {"Sample lost": 9}
+    assert gaps["set_tradeable_because_on_grand_exchange"] == ["Sample table"]
+    assert gaps["grand_exchange_ids_excluded"] == {"Sample removed hat": 5}
+    s = b.summarise(items, gaps, ge)
+    assert (s["total"], s["tradeable"], s["untradeable"], s["tradeable_unknown"]) == (7, 3, 3, 1)
 
 
 def test_shared_id_kept_once_and_conflict_reported():

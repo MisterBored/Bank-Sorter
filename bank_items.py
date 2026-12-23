@@ -6,7 +6,8 @@ Usage:  pip install requests
 
 Writes data/items.json (the list) and data/items_summary.json (counts and gaps).
 Source: the "infobox_item" bucket on runescape.wiki. The wiki marks an item
-bankable = no when it cannot be banked and otherwise treats it as bankable.
+bankable = no when it cannot be banked and otherwise treats it as bankable, so an
+unbankable item that no editor has marked will be in the list.
 """
 import argparse
 import hashlib
@@ -33,6 +34,10 @@ PAGE_SIZE = 5000  # the wiki's maximum
 # Consecutive pages overlap, so rows that tie in the sort order are not lost
 # if the wiki returns them in a different order on each request.
 OVERLAP = 100
+# Wiki "restriction" values for items that cannot be in a bank today, although
+# the wiki leaves them as bankable by default.
+EXCLUDED_RESTRICTIONS = {"removed": "removed from the game",
+                         "dungeoneering": "exists only inside Daemonheim"}
 RETRY_STATUSES = {429, 500, 502, 503, 504}
 
 
@@ -40,13 +45,23 @@ class FetchError(RuntimeError):
     pass
 
 
-def write_json(path, value, **kwargs):
+def _write_text(path, text):
     """Write through a temporary file so an interrupted run leaves no half file."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(value, ensure_ascii=False, **kwargs) + "\n", encoding="utf-8")
+    tmp.write_text(text, encoding="utf-8")
     os.replace(tmp, path)
+
+
+def write_json(path, value, **kwargs):
+    _write_text(path, json.dumps(value, ensure_ascii=False, **kwargs) + "\n")
+
+
+def write_items(path, items):
+    """A JSON list with one item per line, so changes between runs are readable."""
+    lines = ",\n".join(json.dumps(i, ensure_ascii=False) for i in items)
+    _write_text(path, f"[\n{lines}\n]\n")
 
 
 class Fetcher:
@@ -162,26 +177,42 @@ def row_details(row):
     return {}
 
 
-def build_items(rows):
-    """Turn wiki rows into (items, gaps). One item per game ID."""
+def build_items(rows, ge_ids=None):
+    """Turn wiki rows into (items, gaps). One item per game ID.
+
+    ge_ids maps names to IDs on the Grand Exchange. Everything there is tradeable
+    and bankable, so it corrects the wiki rows and adds items that have no row.
+    """
+    ge_ids = ge_ids or {}
+    on_ge = set(ge_ids.values())
     items, excluded = {}, Counter()
-    no_id, unknown_trade, conflicts = [], [], []
+    no_id, unknown_trade, conflicts, corrected = [], [], [], []
+    all_ids = set()
     for row in rows:
         details = row_details(row)
         page = row.get("page_name") or ""
         label = row.get("page_name_sub") or page
+        restriction = details.get("restriction") or None
+        ids = as_ids(row.get("item_id"))
+        all_ids.update(ids)
         if as_bool(row.get("bankable")) is False:
             excluded["marked not bankable"] += 1
             continue
         if details.get("removal_date"):
             excluded["removed from the game"] += 1
             continue
-        ids = as_ids(row.get("item_id"))
+        if restriction in EXCLUDED_RESTRICTIONS:
+            excluded[EXCLUDED_RESTRICTIONS[restriction]] += 1
+            continue
         if not ids:
             no_id.append(label)
             continue
-        restricted = str(details.get("tradeable", "")).strip().lower().startswith("restricted")
+        # The value is a wiki link: [[restricted trade items|restricted]]
+        restricted = "restricted" in str(details.get("tradeable", "")).lower()
         tradeable = False if restricted else as_bool(row.get("tradeable"))
+        if tradeable is not True and on_ge.intersection(ids):
+            tradeable, restricted = True, False
+            corrected.append(label)
         if tradeable is None:
             unknown_trade.append(label)
         for item_id in ids:
@@ -190,6 +221,7 @@ def build_items(rows):
                 "name": row.get("item_name") or page,
                 "tradeable": tradeable,
                 "restricted_trade": restricted,
+                "restriction": restriction,
                 "members": as_bool(row.get("is_members_only")),
                 "stacks_in_bank": as_bool(row.get("stacks_in_bank")) is not False,
                 "wiki_page": page,
@@ -198,11 +230,20 @@ def build_items(rows):
             first = items.setdefault(item_id, item)
             if first is not item and first["tradeable"] != tradeable:
                 conflicts.append(item_id)
+    added = {n: i for n, i in sorted(ge_ids.items()) if i not in all_ids}
+    for name, item_id in added.items():
+        items[item_id] = {"id": item_id, "name": name, "tradeable": True,
+                          "restricted_trade": False, "restriction": None, "members": None,
+                          "stacks_in_bank": None, "wiki_page": None, "wiki_version": None}
     gaps = {
         "excluded_rows": dict(excluded),
         "bankable_rows_without_id": sorted(set(no_id)),
         "tradeable_unknown": sorted(set(unknown_trade)),
         "ids_with_conflicting_tradeable": sorted(set(conflicts)),
+        "added_from_grand_exchange_without_wiki_row": added,
+        "set_tradeable_because_on_grand_exchange": sorted(set(corrected)),
+        "grand_exchange_ids_excluded": {
+            n: i for n, i in sorted(ge_ids.items()) if i not in items},
     }
     return [items[i] for i in sorted(items)], gaps
 
@@ -223,7 +264,7 @@ def official_ge_total(fetcher):
 
 
 def summarise(items, gaps, ge_ids=None, ge_total=None):
-    summary = {
+    return {
         "total": len(items),
         "tradeable": sum(i["tradeable"] is True for i in items),
         "untradeable": sum(i["tradeable"] is False for i in items),
@@ -233,11 +274,6 @@ def summarise(items, gaps, ge_ids=None, ge_total=None):
         "wiki_grand_exchange_total": None if ge_ids is None else len(set(ge_ids.values())),
         "gaps": gaps,
     }
-    if ge_ids is not None:
-        have = {i["id"] for i in items}
-        gaps["grand_exchange_items_missing"] = {
-            n: i for n, i in sorted(ge_ids.items()) if i not in have}
-    return summary
 
 
 def main():
@@ -248,15 +284,16 @@ def main():
     args = p.parse_args()
 
     fetcher = Fetcher(args.data_dir / "cache", pause=args.pause, refresh=args.refresh)
-    items, gaps = build_items(fetch_wiki_rows(fetcher))
-    checks = {}
-    for name, check in (("ge_ids", ge_ids_from_wiki), ("ge_total", official_ge_total)):
-        try:
-            checks[name] = check(fetcher)
-        except FetchError as e:
-            print(f"Skipped a Grand Exchange cross-check: {e}")
-    summary = summarise(items, gaps, **checks)
-    write_json(args.data_dir / "items.json", items, indent=1)
+    rows = fetch_wiki_rows(fetcher)
+    ge_ids = ge_ids_from_wiki(fetcher)
+    try:
+        ge_total = official_ge_total(fetcher)
+    except FetchError as e:
+        ge_total = None
+        print(f"Skipped the official Grand Exchange count: {e}")
+    items, gaps = build_items(rows, ge_ids)
+    summary = summarise(items, gaps, ge_ids, ge_total)
+    write_items(args.data_dir / "items.json", items)
     write_json(args.data_dir / "items_summary.json", summary, indent=1)
     print(json.dumps({k: v for k, v in summary.items() if k != "gaps"}, indent=1))
 
