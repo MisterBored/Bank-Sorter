@@ -14,8 +14,8 @@ Outputs:
     data/wiki_summary.json  counts, and the names that have no wiki page
 
 Different items can share a name. The name then holds the page titled exactly
-that, or else the first item's page, and each other page is saved under its own
-title. To find an item, look up its wiki_page first and then its name.
+that, or else the first item's page, and the other pages are saved under their
+own titles. To find an item, look up its wiki_page first and then its name.
 
 "links" are the ones written in the article itself. Links that templates add
 (navigation boxes, drop tables) are left out; "templates" shows which are used.
@@ -192,9 +192,8 @@ def key_items(items):
     keys = {}
     for name, title in items:
         keys.setdefault(name, clean_name(name) if clean_name(name) in titles else title)
-    covered = set(keys.values())
-    for _, title in items:
-        if title not in covered:
+    for name, title in items:
+        if keys.get(title, keys[name]) != title:
             keys[title] = title
     return keys
 

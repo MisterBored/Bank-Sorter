@@ -95,10 +95,14 @@ def test_recipes(wiki, tmp_path):
 
 def test_shared_names_keep_every_page():
     items = [("Vial", "Vial (quest)"), ("Vial", "Vial"), ("Dose (3)", "Dose"), ("Dose (4)", "Dose"),
-             ("Key", "Key (a)"), ("Key", "Key (b)")]
-    assert wiki_data.key_items(items) == {
+             ("Key", "Key (a)"), ("Key", "Key (b)"),
+             ("Poison (3)", "Poison (old)"), ("Poison (4)", "Poison"), ("Poison (3)", "Poison")]
+    keys = wiki_data.key_items(items)
+    assert all(keys.get(title, keys[name]) == title for name, title in items)
+    assert keys == {
         "Vial": "Vial", "Vial (quest)": "Vial (quest)", "Dose (3)": "Dose", "Dose (4)": "Dose",
-        "Key": "Key (a)", "Key (b)": "Key (b)"}
+        "Key": "Key (a)", "Key (b)": "Key (b)",
+        "Poison (3)": "Poison (old)", "Poison (4)": "Poison", "Poison": "Poison"}
 
 
 def test_batches_and_pauses(wiki, tmp_path):
