@@ -4,6 +4,7 @@ import pandas as pd
 import networkx as nx
 from tqdm import tqdm
 from networkx.algorithms.community import louvain_communities  # NetworkX ≥3.0
+from wiki_data import clean_name, load_wiki
 
 # 1) Enumerate tradeable items from GE
 def ge_items():
@@ -24,18 +25,11 @@ def ge_items():
 
 tradeable = ge_items()
 
-# 2) Pull wiki metadata helpers (MediaWiki Action API)
-WIKI_API = "https://runescape.fandom.com/api.php"  # swap to RS wiki if you have access
+# 2) Wiki metadata, saved from runescape.wiki by: python wiki_data.py
 def page_meta(title):
-    r = requests.get(WIKI_API, params={
-        "action":"query","prop":"categories|links|templates",
-        "titles": title, "cllimit":"max","pllimit":"max","tllimit":"max","format":"json"
-    }).json()
-    page = next(iter(r["query"]["pages"].values()))
-    cats = {c['title'] for c in page.get('categories', []) if not c['title'].startswith('Category:Pages')}
-    links = {l['title'] for l in page.get('links', [])}
-    temps = {t['title'] for t in page.get('templates', [])}
-    return {"cats":cats, "links":links, "temps":temps}
+    page = load_wiki().get(clean_name(title), {})
+    cats = {c for c in page.get("categories", []) if not c.startswith('Category:Pages')}
+    return {"cats":cats, "links":set(page.get("links", [])), "temps":set(page.get("templates", []))}
 
 # 3) Feature extraction per item (example uses name; map IDs→titles if needed)
 def features_for(name):

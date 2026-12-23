@@ -1,0 +1,21 @@
+{
+ "_note": "SAMPLE DATA. Hand-written for tests, not fetched from runescape.wiki. Do not use for sorting.",
+ "redirects": {"Sample old sword": "Sample sword"},
+ "pages": {
+  "Sample sword": {
+   "categories": ["Category:Sample melee weapons", "Category:Sample tradeable items"],
+   "templates": ["Template:Infobox Item", "Template:Infobox Bonuses"],
+   "links": ["Sample bar", "Sample smithing", "Sample shield"]
+  },
+  "Sample bar": {
+   "categories": ["Category:Sample materials", "Category:Sample tradeable items"],
+   "templates": ["Template:Infobox Item"],
+   "links": ["Sample sword", "Sample smithing"]
+  },
+  "Sample ambiguous": {
+   "categories": ["Category:Sample disambiguation"],
+   "templates": [],
+   "links": ["Sample sword"]
+  }
+ }
+}
