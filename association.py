@@ -1,6 +1,6 @@
 """Score how strongly bank items relate and output a weighted item graph.
 
-Input is data/wiki.json, an object keyed by item name:
+Input is data/wiki.json, an object keyed by item name or wiki page title:
 
     {"Rune platebody": {"categories": [...], "templates": [...], "links": [...],
                         "recipes": [{"product": "...", "materials": [...],
@@ -8,8 +8,9 @@ Input is data/wiki.json, an object keyed by item name:
                         "skills": [...],                      # optional
                         "equipment_set": "..."}}              # optional
 
-An optional data/items.json (objects with a "name") adds items that have no
-wiki page, so that they still appear in the graph, without edges.
+and data/items.json, a list of {"id", "name", "wiki_page"}. Each item becomes a
+node, keyed by id because different items can share a name, even when nothing
+matches it. Without an item list, the names in the wiki data are the items.
 
 Each signal gives a pair of items a similarity from 0 to 1, in which rare shared
 tags count for more than common ones. An edge weight is the average of those
@@ -34,7 +35,7 @@ from scipy import sparse
 
 HERE = Path(__file__).resolve().parent
 WEIGHTS_FILE = HERE / "association_weights.toml"
-SIGNALS = ("equipment_set", "recipe", "direct_link", "category", "template",
+SIGNALS = ("same_page", "equipment_set", "recipe", "direct_link", "category", "template",
            "shared_links", "skill")
 TUNING = ("damping", "max_tag_share", "min_common_items", "min_weight", "max_neighbours")
 ROWS_PER_CHUNK = 512  # affects memory use only
@@ -89,7 +90,8 @@ def _tag(title):
 
 def derive_set(name):
     """The set an equipment piece's name suggests, or None."""
-    base, variant = re.fullmatch(r"(.*?)\s*(\([^)]*\))?", _key(name)).groups()
+    name = re.sub(r"\s+\d+$", "", _key(name))  # degraded gear: "dharok's helm 75"
+    base, variant = re.fullmatch(r"(.*?)\s*(\([^)]*\))?", name).groups()
     words = base.split()
     if len(words) < 2 or words[-1] not in SLOT_WORDS:
         return None
@@ -99,37 +101,75 @@ def derive_set(name):
     return " ".join(words + ([variant] if variant else []))
 
 
-def _tags_by_signal(names, wiki):
-    """signal -> one set of tags per item, in the order of names."""
-    tags = {s: [set() for _ in names] for s in SIGNALS if s != "direct_link"}
-    index = {_key(n): i for i, n in enumerate(names)}
-    for i, name in enumerate(names):
-        page = wiki.get(name) or {}
+class _Items:
+    """The items to score, and how names and page titles in the data lead to them."""
+
+    def __init__(self, wiki, items=None):
+        if items is None:
+            items = [{"name": n} for n in wiki if not n.startswith("_")]  # "_": file notes
+        pages = {_key(k): v for k, v in wiki.items() if not k.startswith("_")}
+        self.nodes, self.names, self.page_keys, self.data = [], [], [], []
+        self.by_name, self.by_page = defaultdict(list), defaultdict(list)
+        for i, item in enumerate(items):
+            name = item["name"]
+            title = _key(item.get("wiki_page") or name)
+            self.nodes.append(item.get("id", name))
+            self.names.append(name)
+            data = pages.get(title) or pages.get(_key(name)) or {}
+            page = _key(item.get("wiki_page") or data.get("page") or name)
+            self.page_keys.append(page)
+            self.data.append(data)
+            self.by_name[_key(name)].append(i)
+            self.by_page[page].append(i)
+        if len(set(self.nodes)) != len(self.nodes):
+            raise ValueError("two items have the same id (or the same name and no id)")
+
+    def linked(self, title):
+        """Items a wiki link leads to: those on that page, or else of that name."""
+        return self.by_page.get(title) or self.by_name.get(title) or []
+
+    def named(self, name):
+        """Items a recipe means: of that name, preferring the page titled the same."""
+        same = self.by_name.get(name, [])
+        return [i for i in same if self.page_keys[i] == name] or same or self.by_page.get(name, [])
+
+
+def _tags_by_signal(items):
+    """signal -> one set of tags per item."""
+    n = len(items.nodes)
+    tags = {s: [set() for _ in range(n)] for s in SIGNALS if s != "direct_link"}
+    for page, on_page in items.by_page.items():
+        for i in on_page:
+            tags["same_page"][i].add(page)
+        # Items on one page (doses, variants) share its recipes, so read them once
+        # and hand each to the item it makes.
+        for recipe in items.data[on_page[0]].get("recipes") or ():
+            product = _key(recipe.get("product") or items.names[on_page[0]])
+            materials = {_key(m) for m in recipe.get("materials") or ()}
+            made = ([i for i in on_page if _key(items.names[i]) == product]
+                    or items.named(product))
+            for i in {*made, *(i for m in materials for i in items.named(m))}:
+                tags["recipe"][i].add(("make", product))
+            for i in made:
+                # Products also match on the materials they have in common.
+                tags["recipe"][i] |= {("use", m) for m in materials}
+                tags["skill"][i] |= {_key(s) for s in recipe.get("skills") or ()} & SKILLS
+
+    for i, (name, page) in enumerate(zip(items.names, items.data)):
         categories = {_tag(c) for c in page.get("categories") or ()}
         links = {_key(l) for l in page.get("links") or ()}
         tags["category"][i] |= categories
         tags["template"][i] |= {_tag(t) for t in page.get("templates") or ()}
         tags["shared_links"][i] |= links
-
-        stated = page.get("skills")
-        tags["skill"][i] |= ({_key(s) for s in stated} if stated
-                             else (links | categories) & SKILLS)
-
+        if page.get("skills"):
+            tags["skill"][i] |= {_key(s) for s in page["skills"]}
+        else:
+            tags["skill"][i] |= {c.removeprefix("recipes using ") for c in categories} & SKILLS
+            # A page mentions many skills in passing, so links are the last resort.
+            tags["skill"][i] |= set() if tags["skill"][i] else links & SKILLS
         set_name = page.get("equipment_set") or derive_set(name)
         if set_name:
             tags["equipment_set"][i].add(_key(set_name))
-
-        for recipe in page.get("recipes") or ():
-            product = _key(recipe.get("product") or name)
-            materials = {_key(m) for m in recipe.get("materials") or ()}
-            made = index.get(product)
-            # Everything in a recipe shares "make"; products also share what they use.
-            for member in materials | {product}:
-                if member in index:
-                    tags["recipe"][index[member]].add(("make", product))
-            if made is not None:
-                tags["recipe"][made] |= {("use", m) for m in materials}
-                tags["skill"][made] |= {_key(s) for s in recipe.get("skills") or ()}
     return tags
 
 
@@ -161,13 +201,12 @@ def _tag_matrix(tag_sets, config):
     return m[:, np.flatnonzero(counts > 1)].tocsr()
 
 
-def _link_matrix(names, wiki):
+def _link_matrix(items):
     """0.5 for a link one way, 1 for both ways, less when the target is linked by many."""
-    n = len(names)
-    index = {_key(name): i for i, name in enumerate(names)}
-    pairs = [(i, index[k]) for i, name in enumerate(names)
-             for k in {_key(l) for l in (wiki.get(name) or {}).get("links") or ()}
-             if k in index and index[k] != i]
+    n = len(items.nodes)
+    pairs = [(i, j) for i, page in enumerate(items.data)
+             for j in {j for l in page.get("links") or () for j in items.linked(_key(l))}
+             if j != i]
     if not pairs:
         return None
     rows, cols = np.array(pairs).T
@@ -179,31 +218,25 @@ def _link_matrix(names, wiki):
 class ItemScorer:
     """Scores any pair of items; item_graph() keeps the best matches of each."""
 
-    def __init__(self, wiki, items=(), config=None):
+    def __init__(self, wiki, items=None, config=None):
         self.config = config or load_config()
-        # Two spellings of one title would count as two items, so keep the first.
-        unique = {}
-        for name in [*wiki, *items]:
-            if not name.startswith("_"):  # "_" keys hold notes about the file
-                unique.setdefault(_key(name), name)
-        self.names = list(unique.values())
-        self.index = {k: i for i, k in enumerate(unique)}
-        self.wiki = wiki
+        self.items = _Items(wiki, items)
+        self.position = {node: i for i, node in enumerate(self.items.nodes)}
         total = sum(self.config.weights.values())
         self.shares = {s: w / total for s, w in self.config.weights.items() if w}
         self.matrices = {}
-        if len(self.names) > 1:
-            tags = _tags_by_signal(self.names, wiki)
+        if len(self.items.nodes) > 1:
+            tags = _tags_by_signal(self.items)
             for signal in self.shares:
                 self.matrices[signal] = (
-                    _link_matrix(self.names, wiki) if signal == "direct_link"
+                    _link_matrix(self.items) if signal == "direct_link"
                     else _tag_matrix(tags[signal], self.config))
 
     def _signal_scores(self, signal, rows):
         """Similarity of the given items to every item, from one signal."""
         m = self.matrices.get(signal)
         if m is None:
-            return np.zeros((len(rows), len(self.names)), dtype=np.float32)
+            return np.zeros((len(rows), len(self.items.nodes)), dtype=np.float32)
         return (m[rows] if signal == "direct_link" else m[rows] @ m.T).toarray()
 
     def _scores(self, rows):
@@ -212,11 +245,11 @@ class ItemScorer:
     def item_graph(self):
         """networkx Graph: a node per item, "weight" (0 to 1) on each edge."""
         graph = nx.Graph()
-        for name in self.names:
-            graph.add_node(name, name=name, tags=[
-                re.sub(r"^Category:", "", c)
-                for c in (self.wiki.get(name) or {}).get("categories") or ()])
-        n = len(self.names)
+        nodes = self.items.nodes
+        for node, name, page in zip(nodes, self.items.names, self.items.data):
+            graph.add_node(node, name=name, tags=[
+                re.sub(r"^Category:", "", c) for c in page.get("categories") or ()])
+        n = len(nodes)
         k = min(self.config.max_neighbours, n - 1)
         for start in range(0, n if n > 1 else 0, ROWS_PER_CHUNK):
             rows = np.arange(start, min(start + ROWS_PER_CHUNK, n))
@@ -226,24 +259,24 @@ class ItemScorer:
             for row, neighbours, values in zip(rows, best, np.take_along_axis(scores, best, 1)):
                 for j, value in zip(neighbours, values):
                     if value > 0 and value >= self.config.min_weight:
-                        graph.add_edge(self.names[row], self.names[j], weight=float(value))
+                        graph.add_edge(nodes[row], nodes[j], weight=float(value))
         return graph
 
     def explain(self, a, b):
         """How much each signal adds to the score of two items, largest first."""
-        i, j = self.index[_key(a)], self.index[_key(b)]
+        i, j = self.position[a], self.position[b]
         parts = {s: float(share * self._signal_scores(s, [i])[0, j])
                  for s, share in self.shares.items()}
         return dict(sorted(((s, v) for s, v in parts.items() if v > 0), key=lambda p: -p[1]))
 
 
-def build_item_graph(wiki, items=(), config=None):
+def build_item_graph(wiki, items=None, config=None):
     return ItemScorer(wiki, items, config).item_graph()
 
 
-def closest(graph, name, count=5):
-    near = ((other, data["weight"]) for other, data in graph[name].items())
-    return sorted(near, key=lambda p: (-p[1], p[0]))[:count]
+def closest(graph, node, count=5):
+    near = ((other, data["weight"]) for other, data in graph[node].items())
+    return sorted(near, key=lambda p: (-p[1], str(p[0])))[:count]
 
 
 def load_wiki(path):
@@ -251,9 +284,9 @@ def load_wiki(path):
         return json.load(f)
 
 
-def load_item_names(path):
+def load_items(path):
     with open(path, encoding="utf-8") as f:
-        return [item["name"] for item in json.load(f)]
+        return json.load(f)
 
 
 def main(argv=None):
@@ -269,12 +302,13 @@ def main(argv=None):
         p.error(f"{args.wiki} does not exist; collect the wiki data first, or pass "
                 f"--wiki {Path('sample_data') / 'wiki_sample.json'} to try the made-up sample")
     default_items = HERE / "data" / "items.json"
-    items_path = args.items or (default_items if default_items.exists() else None)
-
     wiki = load_wiki(args.wiki)
+    # The sample is a complete item list of its own.
+    use_default = default_items.exists() and "_sample" not in wiki
+    items_path = args.items or (default_items if use_default else None)
     if "_sample" in wiki:
         print(f"NOTE: {wiki['_sample']}")
-    scorer = ItemScorer(wiki, load_item_names(items_path) if items_path else (),
+    scorer = ItemScorer(wiki, load_items(items_path) if items_path else None,
                         load_config(args.weights))
     graph = scorer.item_graph()
     args.out.parent.mkdir(parents=True, exist_ok=True)
@@ -284,14 +318,15 @@ def main(argv=None):
           f"{nx.number_of_isolates(graph)} items with no match -> {args.out}")
 
     for wanted in args.show:
-        if _key(wanted) not in scorer.index:
+        found = scorer.items.named(_key(wanted))
+        if not found:
             print(f"\n{wanted}: not in the data")
             continue
-        name = scorer.names[scorer.index[_key(wanted)]]
-        print(f"\n{name}")
-        for other, weight in closest(graph, name):
-            why = ", ".join(f"{s} {v:.2f}" for s, v in scorer.explain(name, other).items())
-            print(f"  {weight:.2f}  {other}  ({why})")
+        node = scorer.items.nodes[found[0]]
+        print(f"\n{graph.nodes[node]['name']}")
+        for other, weight in closest(graph, node):
+            why = ", ".join(f"{s} {v:.2f}" for s, v in scorer.explain(node, other).items())
+            print(f"  {weight:.2f}  {graph.nodes[other]['name']}  ({why})")
 
 
 if __name__ == "__main__":

@@ -32,9 +32,12 @@ def filler(n):
 
 
 def test_every_item_is_a_node_even_without_data(sample):
-    g = a.build_item_graph(sample, items=["Not on the wiki", "rune platebody"])
-    assert set(g) == {k for k in sample if not k.startswith("_")} | {"Not on the wiki"}
-    assert g.degree("Not on the wiki") == 0
+    names = [k for k in sample if not k.startswith("_")]
+    items = [{"id": i, "name": n} for i, n in enumerate([*names, "Not on the wiki"])]
+    g = a.build_item_graph(sample, items)
+    assert set(g) == {i["id"] for i in items}
+    assert g.nodes[0]["name"] == names[0] and g.nodes[0]["tags"]
+    assert g.degree(len(names)) == 0
     assert all(0 < w <= 1 for _, _, w in g.edges(data="weight"))
     assert nx.number_of_selfloops(g) == 0
 
@@ -82,6 +85,27 @@ def test_recipe_ties_materials_product_and_shared_materials():
     assert not g.has_edge("Egg", "Mix")
 
 
+def test_items_sharing_a_name_use_their_own_page():
+    wiki = filler(50) | {"Stones": {"categories": ["Rocks"]},
+                         "Stones (quest)": {"categories": ["Quest"]},
+                         "Pebble": {"categories": ["Rocks"]}, "Letter": {"categories": ["Quest"]}}
+    items = [{"id": 1, "name": "Stones", "wiki_page": "Stones"},
+             {"id": 2, "name": "Stones", "wiki_page": "Stones (quest)"},
+             {"id": 3, "name": "Pebble"}, {"id": 4, "name": "Letter"}]
+    g = a.build_item_graph(wiki, items, only("category"))
+    assert set(map(frozenset, g.edges)) == {frozenset({1, 3}), frozenset({2, 4})}
+
+
+def test_doses_share_a_page_but_only_the_product_gets_the_recipe():
+    wiki = filler(50) | {
+        "Brew": {"recipes": [{"product": "Brew (3)", "materials": ["Herb"], "skills": ["Herblore"]}]},
+        "Herb": {}}
+    items = [{"id": 3, "name": "Brew (3)", "wiki_page": "Brew"},
+             {"id": 4, "name": "Brew (4)", "wiki_page": "Brew"}, {"id": 9, "name": "Herb"}]
+    assert set(map(frozenset, a.build_item_graph(wiki, items, only("recipe")).edges)) == {frozenset({3, 9})}
+    assert a.build_item_graph(wiki, items, only("same_page")).has_edge(3, 4)
+
+
 def test_direct_links_count_more_both_ways():
     wiki = filler(50) | {"A": {"links": ["B"]}, "B": {"links": ["a"]},
                          "C": {"links": ["D"]}, "D": {}}
@@ -91,14 +115,14 @@ def test_direct_links_count_more_both_ways():
 
 @pytest.mark.parametrize("name, expected", [
     ("Bandos tassets", "bandos"), ("Rune full helm", "rune"),
-    ("Rune platebody (g)", "rune (g)"), ("Lobster", None), ("Cape", None),
+    ("Rune platebody (g)", "rune (g)"), ("Dharok's helm 75", "dharok's"), ("Lobster", None), ("Cape", None),
 ])
 def test_set_from_name(name, expected):
     assert a.derive_set(name) == expected
 
 
 def test_skill_from_links_or_stated():
-    wiki = filler(20) | {"A": {"links": ["Herblore"]}, "B": {"categories": ["Category:Herblore"]},
+    wiki = filler(20) | {"A": {"links": ["Herblore"]}, "B": {"categories": ["Category:Recipes using Herblore"]},
                          "C": {"skills": ["Herblore"]}}
     g = a.build_item_graph(wiki, config=only("skill"))
     assert g.has_edge("A", "B") and g.has_edge("B", "C")

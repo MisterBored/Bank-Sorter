@@ -6,6 +6,7 @@
 # Set a weight to 0 to switch that signal off.
 
 [weights]
+same_page     = 5.0  # guess: doses and variants that share one wiki page
 equipment_set = 5.0  # guess: pieces of one set belong together
 recipe        = 4.0  # guess: made together, or made from the same materials
 direct_link   = 2.0  # guess: one item's page links to the other's

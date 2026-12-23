@@ -40,7 +40,7 @@ def page_meta(title):
 
 # 3-4) Score every item against every other (weights: association_weights.toml)
 def build_graph(items):
-    return association.build_item_graph(association.load_wiki("data/wiki.json"), items["name"])
+    return association.build_item_graph(association.load_wiki("data/wiki.json"), items.to_dict("records"))
 
 # 5) Tune resolution to 15 communities
 def louvain_k(G, target=15, lo=0.2, hi=3.0, iters=12):
