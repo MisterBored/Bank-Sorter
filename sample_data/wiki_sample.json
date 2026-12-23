@@ -1,0 +1,726 @@
+{
+ "_sample": "MADE-UP SAMPLE DATA, written by hand to develop and test scoring. Not collected from the wiki; do not use it to sort a real bank.",
+ "Rune platebody": {
+  "categories": [
+   "Category:Rune equipment",
+   "Category:Melee armour",
+   "Category:Tradeable items"
+  ],
+  "templates": [
+   "Template:Infobox Item",
+   "Template:Infobox Bonuses",
+   "Template:Rune equipment"
+  ],
+  "links": [
+   "Rune platelegs",
+   "Rune full helm",
+   "Rune kiteshield",
+   "Melee armour",
+   "Defence",
+   "Rune bar",
+   "Smithing"
+  ],
+  "recipes": [
+   {
+    "product": "Rune platebody",
+    "materials": [
+     "Rune bar"
+    ],
+    "skills": [
+     "Smithing"
+    ]
+   }
+  ]
+ },
+ "Rune platelegs": {
+  "categories": [
+   "Category:Rune equipment",
+   "Category:Melee armour",
+   "Category:Tradeable items"
+  ],
+  "templates": [
+   "Template:Infobox Item",
+   "Template:Infobox Bonuses",
+   "Template:Rune equipment"
+  ],
+  "links": [
+   "Rune platebody",
+   "Rune full helm",
+   "Rune kiteshield",
+   "Melee armour",
+   "Defence",
+   "Rune bar",
+   "Smithing"
+  ],
+  "recipes": [
+   {
+    "product": "Rune platelegs",
+    "materials": [
+     "Rune bar"
+    ],
+    "skills": [
+     "Smithing"
+    ]
+   }
+  ]
+ },
+ "Rune full helm": {
+  "categories": [
+   "Category:Rune equipment",
+   "Category:Melee armour",
+   "Category:Tradeable items"
+  ],
+  "templates": [
+   "Template:Infobox Item",
+   "Template:Infobox Bonuses",
+   "Template:Rune equipment"
+  ],
+  "links": [
+   "Rune platebody",
+   "Rune platelegs",
+   "Rune kiteshield",
+   "Melee armour",
+   "Defence",
+   "Rune bar",
+   "Smithing"
+  ],
+  "recipes": [
+   {
+    "product": "Rune full helm",
+    "materials": [
+     "Rune bar"
+    ],
+    "skills": [
+     "Smithing"
+    ]
+   }
+  ]
+ },
+ "Rune kiteshield": {
+  "categories": [
+   "Category:Rune equipment",
+   "Category:Melee armour",
+   "Category:Tradeable items"
+  ],
+  "templates": [
+   "Template:Infobox Item",
+   "Template:Infobox Bonuses",
+   "Template:Rune equipment"
+  ],
+  "links": [
+   "Rune platebody",
+   "Rune platelegs",
+   "Rune full helm",
+   "Melee armour",
+   "Defence",
+   "Rune bar",
+   "Smithing"
+  ],
+  "recipes": [
+   {
+    "product": "Rune kiteshield",
+    "materials": [
+     "Rune bar"
+    ],
+    "skills": [
+     "Smithing"
+    ]
+   }
+  ]
+ },
+ "Rune bar": {
+  "categories": [
+   "Category:Bars",
+   "Category:Smithing",
+   "Category:Tradeable items"
+  ],
+  "templates": [
+   "Template:Infobox Item",
+   "Template:Bars"
+  ],
+  "links": [
+   "Smithing",
+   "Rune platebody",
+   "Coal"
+  ],
+  "recipes": [
+   {
+    "product": "Rune bar",
+    "materials": [
+     "Rune ore",
+     "Coal"
+    ],
+    "skills": [
+     "Smithing"
+    ]
+   }
+  ]
+ },
+ "Adamant platebody": {
+  "categories": [
+   "Category:Adamant equipment",
+   "Category:Melee armour",
+   "Category:Tradeable items"
+  ],
+  "templates": [
+   "Template:Infobox Item",
+   "Template:Infobox Bonuses",
+   "Template:Adamant equipment"
+  ],
+  "links": [
+   "Adamant platelegs",
+   "Adamant full helm",
+   "Adamant kiteshield",
+   "Melee armour",
+   "Defence",
+   "Adamant bar",
+   "Smithing"
+  ],
+  "recipes": [
+   {
+    "product": "Adamant platebody",
+    "materials": [
+     "Adamant bar"
+    ],
+    "skills": [
+     "Smithing"
+    ]
+   }
+  ]
+ },
+ "Adamant platelegs": {
+  "categories": [
+   "Category:Adamant equipment",
+   "Category:Melee armour",
+   "Category:Tradeable items"
+  ],
+  "templates": [
+   "Template:Infobox Item",
+   "Template:Infobox Bonuses",
+   "Template:Adamant equipment"
+  ],
+  "links": [
+   "Adamant platebody",
+   "Adamant full helm",
+   "Adamant kiteshield",
+   "Melee armour",
+   "Defence",
+   "Adamant bar",
+   "Smithing"
+  ],
+  "recipes": [
+   {
+    "product": "Adamant platelegs",
+    "materials": [
+     "Adamant bar"
+    ],
+    "skills": [
+     "Smithing"
+    ]
+   }
+  ]
+ },
+ "Adamant full helm": {
+  "categories": [
+   "Category:Adamant equipment",
+   "Category:Melee armour",
+   "Category:Tradeable items"
+  ],
+  "templates": [
+   "Template:Infobox Item",
+   "Template:Infobox Bonuses",
+   "Template:Adamant equipment"
+  ],
+  "links": [
+   "Adamant platebody",
+   "Adamant platelegs",
+   "Adamant kiteshield",
+   "Melee armour",
+   "Defence",
+   "Adamant bar",
+   "Smithing"
+  ],
+  "recipes": [
+   {
+    "product": "Adamant full helm",
+    "materials": [
+     "Adamant bar"
+    ],
+    "skills": [
+     "Smithing"
+    ]
+   }
+  ]
+ },
+ "Adamant kiteshield": {
+  "categories": [
+   "Category:Adamant equipment",
+   "Category:Melee armour",
+   "Category:Tradeable items"
+  ],
+  "templates": [
+   "Template:Infobox Item",
+   "Template:Infobox Bonuses",
+   "Template:Adamant equipment"
+  ],
+  "links": [
+   "Adamant platebody",
+   "Adamant platelegs",
+   "Adamant full helm",
+   "Melee armour",
+   "Defence",
+   "Adamant bar",
+   "Smithing"
+  ],
+  "recipes": [
+   {
+    "product": "Adamant kiteshield",
+    "materials": [
+     "Adamant bar"
+    ],
+    "skills": [
+     "Smithing"
+    ]
+   }
+  ]
+ },
+ "Adamant bar": {
+  "categories": [
+   "Category:Bars",
+   "Category:Smithing",
+   "Category:Tradeable items"
+  ],
+  "templates": [
+   "Template:Infobox Item",
+   "Template:Bars"
+  ],
+  "links": [
+   "Smithing",
+   "Adamant platebody",
+   "Coal"
+  ],
+  "recipes": [
+   {
+    "product": "Adamant bar",
+    "materials": [
+     "Adamantite ore",
+     "Coal"
+    ],
+    "skills": [
+     "Smithing"
+    ]
+   }
+  ]
+ },
+ "Bandos chestplate": {
+  "categories": [
+   "Category:Bandos equipment",
+   "Category:Melee armour",
+   "Category:Tradeable items",
+   "Category:Members' items"
+  ],
+  "templates": [
+   "Template:Infobox Item",
+   "Template:Infobox Bonuses",
+   "Template:Bandos equipment"
+  ],
+  "links": [
+   "Bandos tassets",
+   "Bandos boots",
+   "Melee armour",
+   "Defence",
+   "General Graardor"
+  ]
+ },
+ "Bandos tassets": {
+  "categories": [
+   "Category:Bandos equipment",
+   "Category:Melee armour",
+   "Category:Tradeable items",
+   "Category:Members' items"
+  ],
+  "templates": [
+   "Template:Infobox Item",
+   "Template:Infobox Bonuses",
+   "Template:Bandos equipment"
+  ],
+  "links": [
+   "Bandos chestplate",
+   "Bandos boots",
+   "Melee armour",
+   "Defence",
+   "General Graardor"
+  ]
+ },
+ "Bandos boots": {
+  "categories": [
+   "Category:Bandos equipment",
+   "Category:Melee armour",
+   "Category:Tradeable items",
+   "Category:Members' items"
+  ],
+  "templates": [
+   "Template:Infobox Item",
+   "Template:Infobox Bonuses",
+   "Template:Bandos equipment"
+  ],
+  "links": [
+   "Bandos chestplate",
+   "Bandos tassets",
+   "Melee armour",
+   "Defence",
+   "General Graardor"
+  ]
+ },
+ "Coal": {
+  "categories": [
+   "Category:Ores",
+   "Category:Mining",
+   "Category:Tradeable items"
+  ],
+  "templates": [
+   "Template:Infobox Item",
+   "Template:Ores"
+  ],
+  "links": [
+   "Mining",
+   "Smithing"
+  ]
+ },
+ "Adamantite ore": {
+  "categories": [
+   "Category:Ores",
+   "Category:Mining",
+   "Category:Tradeable items"
+  ],
+  "templates": [
+   "Template:Infobox Item",
+   "Template:Ores"
+  ],
+  "links": [
+   "Mining",
+   "Smithing"
+  ]
+ },
+ "Super restore (3)": {
+  "categories": [
+   "Category:Potions",
+   "Category:Herblore",
+   "Category:Members' items",
+   "Category:Tradeable items"
+  ],
+  "templates": [
+   "Template:Infobox Item",
+   "Template:Infobox Recipe",
+   "Template:Potions"
+  ],
+  "links": [
+   "Herblore",
+   "Snapdragon potion (unf)",
+   "Red spiders' eggs"
+  ],
+  "recipes": [
+   {
+    "product": "Super restore (3)",
+    "materials": [
+     "Snapdragon potion (unf)",
+     "Red spiders' eggs"
+    ],
+    "skills": [
+     "Herblore"
+    ]
+   }
+  ]
+ },
+ "Snapdragon potion (unf)": {
+  "categories": [
+   "Category:Unfinished potions",
+   "Category:Herblore",
+   "Category:Members' items",
+   "Category:Tradeable items"
+  ],
+  "templates": [
+   "Template:Infobox Item",
+   "Template:Infobox Recipe"
+  ],
+  "links": [
+   "Herblore",
+   "Clean snapdragon",
+   "Vial of water",
+   "Super restore (3)"
+  ],
+  "recipes": [
+   {
+    "product": "Snapdragon potion (unf)",
+    "materials": [
+     "Clean snapdragon",
+     "Vial of water"
+    ],
+    "skills": [
+     "Herblore"
+    ]
+   }
+  ]
+ },
+ "Clean snapdragon": {
+  "categories": [
+   "Category:Herbs",
+   "Category:Herblore",
+   "Category:Members' items",
+   "Category:Tradeable items"
+  ],
+  "templates": [
+   "Template:Infobox Item",
+   "Template:Herbs"
+  ],
+  "links": [
+   "Herblore",
+   "Snapdragon potion (unf)"
+  ]
+ },
+ "Red spiders' eggs": {
+  "categories": [
+   "Category:Herblore secondaries",
+   "Category:Members' items",
+   "Category:Tradeable items"
+  ],
+  "templates": [
+   "Template:Infobox Item"
+  ],
+  "links": [
+   "Herblore",
+   "Super restore (3)"
+  ]
+ },
+ "Prayer potion (3)": {
+  "categories": [
+   "Category:Potions",
+   "Category:Herblore",
+   "Category:Members' items",
+   "Category:Tradeable items"
+  ],
+  "templates": [
+   "Template:Infobox Item",
+   "Template:Infobox Recipe",
+   "Template:Potions"
+  ],
+  "links": [
+   "Herblore",
+   "Ranarr potion (unf)",
+   "Snape grass"
+  ],
+  "recipes": [
+   {
+    "product": "Prayer potion (3)",
+    "materials": [
+     "Ranarr potion (unf)",
+     "Snape grass"
+    ],
+    "skills": [
+     "Herblore"
+    ]
+   }
+  ]
+ },
+ "Ranarr potion (unf)": {
+  "categories": [
+   "Category:Unfinished potions",
+   "Category:Herblore",
+   "Category:Members' items",
+   "Category:Tradeable items"
+  ],
+  "templates": [
+   "Template:Infobox Item",
+   "Template:Infobox Recipe"
+  ],
+  "links": [
+   "Herblore",
+   "Clean ranarr",
+   "Vial of water",
+   "Prayer potion (3)"
+  ],
+  "recipes": [
+   {
+    "product": "Ranarr potion (unf)",
+    "materials": [
+     "Clean ranarr",
+     "Vial of water"
+    ],
+    "skills": [
+     "Herblore"
+    ]
+   }
+  ]
+ },
+ "Clean ranarr": {
+  "categories": [
+   "Category:Herbs",
+   "Category:Herblore",
+   "Category:Members' items",
+   "Category:Tradeable items"
+  ],
+  "templates": [
+   "Template:Infobox Item",
+   "Template:Herbs"
+  ],
+  "links": [
+   "Herblore",
+   "Ranarr potion (unf)"
+  ]
+ },
+ "Snape grass": {
+  "categories": [
+   "Category:Herblore secondaries",
+   "Category:Members' items",
+   "Category:Tradeable items"
+  ],
+  "templates": [
+   "Template:Infobox Item"
+  ],
+  "links": [
+   "Herblore",
+   "Prayer potion (3)"
+  ]
+ },
+ "Vial of water": {
+  "categories": [
+   "Category:Herblore",
+   "Category:Tradeable items"
+  ],
+  "templates": [
+   "Template:Infobox Item"
+  ],
+  "links": [
+   "Herblore"
+  ]
+ },
+ "Raw lobster": {
+  "categories": [
+   "Category:Raw fish",
+   "Category:Tradeable items"
+  ],
+  "templates": [
+   "Template:Infobox Item",
+   "Template:Fish"
+  ],
+  "links": [
+   "Fishing",
+   "Cooking",
+   "Lobster"
+  ]
+ },
+ "Lobster": {
+  "categories": [
+   "Category:Food",
+   "Category:Tradeable items"
+  ],
+  "templates": [
+   "Template:Infobox Item",
+   "Template:Infobox Recipe",
+   "Template:Fish"
+  ],
+  "links": [
+   "Cooking",
+   "Raw lobster"
+  ],
+  "recipes": [
+   {
+    "product": "Lobster",
+    "materials": [
+     "Raw lobster"
+    ],
+    "skills": [
+     "Cooking"
+    ]
+   }
+  ]
+ },
+ "Raw shark": {
+  "categories": [
+   "Category:Raw fish",
+   "Category:Tradeable items"
+  ],
+  "templates": [
+   "Template:Infobox Item",
+   "Template:Fish"
+  ],
+  "links": [
+   "Fishing",
+   "Cooking",
+   "Shark"
+  ]
+ },
+ "Shark": {
+  "categories": [
+   "Category:Food",
+   "Category:Tradeable items"
+  ],
+  "templates": [
+   "Template:Infobox Item",
+   "Template:Infobox Recipe",
+   "Template:Fish"
+  ],
+  "links": [
+   "Cooking",
+   "Raw shark"
+  ],
+  "recipes": [
+   {
+    "product": "Shark",
+    "materials": [
+     "Raw shark"
+    ],
+    "skills": [
+     "Cooking"
+    ]
+   }
+  ]
+ },
+ "Fire rune": {
+  "categories": [
+   "Category:Runes",
+   "Category:Tradeable items"
+  ],
+  "templates": [
+   "Template:Infobox Item",
+   "Template:Runes"
+  ],
+  "links": [
+   "Magic",
+   "Runecrafting"
+  ]
+ },
+ "Water rune": {
+  "categories": [
+   "Category:Runes",
+   "Category:Tradeable items"
+  ],
+  "templates": [
+   "Template:Infobox Item",
+   "Template:Runes"
+  ],
+  "links": [
+   "Magic",
+   "Runecrafting"
+  ]
+ },
+ "Nature rune": {
+  "categories": [
+   "Category:Runes",
+   "Category:Tradeable items"
+  ],
+  "templates": [
+   "Template:Infobox Item",
+   "Template:Runes"
+  ],
+  "links": [
+   "Magic",
+   "Runecrafting"
+  ]
+ },
+ "Sample item with no data": {
+  "categories": [],
+  "templates": [],
+  "links": []
+ }
+}
