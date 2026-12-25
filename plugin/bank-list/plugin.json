@@ -1,0 +1,9 @@
+{
+  "name": "BankList",
+  "version": "0.1.0",
+  "contactEmailAddress": "you@example.com",
+  "requiredDependencies": {},
+  "optionalDependencies": {},
+  "requiredPermissions": [],
+  "optionalPermissions": []
+}

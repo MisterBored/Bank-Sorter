@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Bank sorter</title>
-<meta name="claude:search" content="A RuneScape 3 bank sorter. Paste a list of items to see the natural groups they form and sort them into any number of bank tabs from 1 to 15, then copy the result. A second view lists the natural groups of every bankable item in the game, with a search. Looks like the in-game bank window: brown stone, yellow text. Also called a bank tab organiser or item grouping tool.">
+<meta name="claude:search" content="A RuneScape 3 bank sorter. Paste a list of items to see the natural groups they form and sort them into any number of bank tabs from 1 to 15, then copy the result. A second view shows every bankable item in the game in natural groups or sorted into 1 to 15 tabs, with a search. Sliders change how much each kind of similarity counts, and a graph shows the links and what they are made of. Looks like the in-game bank window: brown stone, yellow text. Also called a bank tab organiser or item grouping tool.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@600&family=Nunito+Sans:wght@400;700&display=swap">
 <style>
@@ -35,27 +35,115 @@ button.main,button[aria-pressed=true]{background:var(--gold);border-color:var(--
 .field{margin-top:16px}
 .most{display:flex;align-items:center;gap:8px}
 .most output{font-size:22px;font-weight:700;width:2ch;text-align:center}
-.panels{display:grid;gap:12px;margin-top:14px}
+.panels{display:grid;gap:6px;margin-top:14px}
 @media(min-width:620px){.panels{grid-template-columns:repeat(auto-fill,minmax(280px,1fr));align-items:start}}
-.panel{background:var(--panel);border:2px solid var(--edge);border-radius:8px;padding:12px}
-.head{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
-.head b{flex:none;font-size:20px;white-space:nowrap}
-.panel ul{list-style:none;margin:10px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:5px}
+.panel{background:var(--panel);border:2px solid var(--edge);border-radius:8px;padding:0 12px}
+.panel[open]{padding-bottom:12px}
+.panel summary{display:flex;gap:8px;align-items:center;min-height:42px;padding:4px 0;cursor:pointer;list-style:none}
+.panel summary::-webkit-details-marker{display:none}
+.panel summary::before{content:"";flex:none;border:5px solid transparent;border-left:7px solid var(--soft);border-right:0}
+.panel[open] summary::before{transform:rotate(90deg)}
+.panel summary h3{flex:1;font-size:17px}
+.panel summary b{flex:none;font-size:18px;white-space:nowrap}
+.panel ul{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:5px}
 .panel li{background:var(--slot);border-radius:4px;padding:3px 8px;font-size:15px;overflow-wrap:anywhere}
 .panel li.hit{background:var(--gold);color:#2b2208;font-weight:700}
 .panel button{margin-top:10px;width:100%}
 #unknown:empty,#picks:empty{display:none}
 #unknown{border:2px solid #e0705f;border-radius:8px;padding:12px;margin-top:14px}
 #unknown ul{list-style:none;padding:0;margin:8px 0 0;display:grid;gap:10px}
+#tuning{background:var(--panel);border:2px solid var(--edge);border-radius:8px;padding:0 14px;margin-bottom:22px}
+#tuning summary{font-weight:700;font-size:19px;color:var(--gold);padding:12px 0;cursor:pointer}
+#tuning summary{position:sticky;top:0;background:var(--panel);z-index:1}
+/* Stay in sight beside or above the groups, to see them change. */
+#tuning[open]{padding-bottom:14px;position:sticky;top:0;z-index:2;max-height:46vh;overflow-y:auto}
+#stage{display:grid;gap:14px;margin-top:12px}
+@media(min-width:900px){#stage{grid-template-columns:minmax(0,1fr) 320px;align-items:start}}
+.canvas{position:relative}
+canvas{display:block;width:100%;height:58vh;min-height:320px;background:var(--slot);border:2px solid var(--edge);border-radius:8px;touch-action:none;cursor:grab}
+.canvas div{position:absolute;right:10px;bottom:10px;display:flex;gap:6px}
+#why{background:var(--panel);border:2px solid var(--edge);border-radius:8px;padding:12px}
+#why:empty,#graph-picks:empty{display:none}
+#why h4{margin:14px 0 4px;font-size:16px}
+#why>button{margin-top:10px}
+.mix{display:flex;gap:2px;height:12px;margin:6px 0}
+.mix span{flex:1 1 0;min-width:2px;border-radius:2px}
+.parts{list-style:none;margin:6px 0;padding:0}
+.parts li{display:flex;align-items:center;gap:8px;min-height:28px;font-size:15px}
+.parts i{flex:none;width:12px;height:12px;border-radius:3px}
+.parts span,.parts .link{flex:1;text-align:start}
+.parts b{white-space:nowrap;font-size:14px}
+.link{background:none;border:0;padding:4px 0;color:var(--gold);text-decoration:underline;font-weight:400}
+.near details{border-top:1px solid var(--edge)}
+.near summary{padding:8px 0;cursor:pointer;list-style:none}
+.near summary::-webkit-details-marker{display:none}
+.near small{color:var(--soft);font-size:13px}
+.near details[open]{padding-bottom:12px}
+.pair{display:flex;justify-content:space-between;gap:8px}
+#corrections{background:var(--panel);border:2px solid var(--edge);border-radius:8px;padding:12px;margin-top:12px}
+#corrections summary{padding:8px 0;cursor:pointer}
+#corrections ul{margin:6px 0;padding:0 0 0 20px}
+#corrections details ul{list-style:none;padding:0}
+#corrections details li{display:flex;gap:8px;align-items:center;margin:4px 0}
+#corrections details li span:nth-child(2){flex:1}
+.yes{color:#7fd88a;font-weight:700}.no{color:#ff9b8c;font-weight:700}
+.answer{border-top:1px solid var(--edge);margin-top:14px;padding-top:12px}
+.answer table{border-collapse:collapse;width:100%;max-width:420px;margin-top:8px}
+.answer th,.answer td{text-align:end;padding:4px 8px;border-bottom:1px solid var(--edge)}
+.answer th:first-child,.answer td:first-child{text-align:start;padding-left:0}
+.answer tr:not(.soft) td:last-child{color:var(--gold);font-weight:700}
+.panel li:has(button){padding:0}
+.panel li button{all:unset;box-sizing:border-box;cursor:pointer;padding:7px 9px;border-radius:4px}
+.panel li button:focus-visible{outline:3px solid #fff}
+.panel li.held{outline:2px dashed var(--gold);outline-offset:-2px}
+dialog{background:var(--panel);color:var(--ink);border:2px solid var(--gold);border-radius:10px;padding:16px;width:min(560px,calc(100vw - 24px));max-height:85vh;overflow-y:auto}
+dialog::backdrop{background:#000a}
+dialog label{margin-top:16px}
+/* On a phone, fit as many groups as possible under the sliders. */
+@media(max-width:619px){
+#tuning[open]{max-height:38vh}
+#tuning>p{display:none}
+.sliders{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 16px;margin:6px 0 12px}
+.sliders label{font-size:15px;line-height:1.25}
+.sliders p{font-size:13px}
+.panels{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-flow:dense}
+.panel{padding:0 8px}
+.panel[open]{grid-column:1/-1}
+.panel summary{gap:6px}
+.panel summary h3,.panel summary b{font-size:15px}
+}
+@media(min-width:1000px){
+main:has(#tuning[open]){max-width:1500px;display:grid;grid-template-columns:310px minmax(0,1fr);gap:0 24px;align-items:start}
+main:has(#tuning[open])>*{grid-column:2}
+main>#tuning[open]{grid-column:1;grid-row:1/99;top:12px;max-height:calc(100vh - 24px)}
+main:has(#tuning[open]) #sort{grid-template-columns:270px minmax(0,1fr)}
+}
+.sliders{display:grid;gap:10px 26px;margin:10px 0 18px}
+.sliders input{min-height:36px}
+@media(min-width:620px){.sliders{grid-template-columns:repeat(auto-fill,minmax(270px,1fr))}}
+.sliders label{display:flex;justify-content:space-between;gap:10px;margin:0}
+.sliders output{color:var(--gold)}
+.sliders p{font-size:14px;line-height:1.35;margin:0}
+input[type=range]{padding:0;border:0;background:none;accent-color:var(--gold);cursor:pointer;display:block}
+#working,.working{color:var(--gold);font-weight:700}
 </style>
 </head>
 <body>
 <header><div>
   <h1>Bank sorter</h1>
-  <nav aria-label="Views"><a href="#list" id="go-list">Your list</a><a href="#game" id="go-game">Whole game</a></nav>
+  <nav aria-label="Views"><a href="#list" id="go-list">Your list</a><a href="#game" id="go-game">Whole game</a><a href="#graph" id="go-graph">Graph</a></nav>
 </div></header>
 <main>
   <p id="status" role="status">Loading the item data…</p>
+  <details id="tuning" hidden>
+    <summary>Weights and tuning<span id="changed"></span></summary>
+    <p>A weight is how much one kind of similarity counts when two items are compared. Only the ratios between weights matter. Your list is sorted again as you move a slider. The whole game takes longer, and starts once you stop.</p>
+    <h3>Weights</h3>
+    <div class="sliders" id="weights"></div>
+    <h3>Tuning</h3>
+    <div class="sliders" id="tunings"></div>
+    <div class="row"><button id="reset">Reset</button><button id="copy-settings">Copy settings</button></div>
+  </details>
   <section id="sort" hidden>
     <div>
       <label for="items">Items, one per line</label>
@@ -67,22 +155,44 @@ button.main,button[aria-pressed=true]{background:var(--gold);border-color:var(--
         <div class="most" role="group" aria-labelledby="most-label"><button id="fewer" aria-label="One tab fewer">−</button><output id="most">15</output><button id="more" aria-label="One tab more">+</button></div></div>
     </div>
     <div>
-      <div class="row" style="margin-top:0"><button id="show-natural" aria-pressed="true">Natural groups</button><button id="show-tabs" aria-pressed="false">Tabs</button><button id="copy">Copy</button></div>
+      <div class="row" style="margin-top:0"><button id="show-natural" aria-pressed="true">Natural groups</button><button id="show-tabs" aria-pressed="false">Tabs</button><button id="copy">Copy</button><button id="result-all" hidden>Open all</button></div>
       <p id="about" role="status"></p>
       <div id="unknown"></div>
+      <div id="corrections" hidden></div>
       <div class="panels" id="result"></div>
     </div>
   </section>
   <section id="game" hidden>
     <h2 id="game-title"></h2>
-    <p>These are the groups that all bankable items fall into before any merging into tabs. Names come from wiki categories, so a few fit loosely. Similar groups can share a name with a number.</p>
+    <div class="row"><button id="game-natural">Natural groups</button><button id="game-tabs">Tabs</button><button id="groups-all">Open all</button></div>
+    <div class="field"><label id="game-most-label">Number of tabs</label>
+      <div class="most" role="group" aria-labelledby="game-most-label"><button id="game-fewer" aria-label="One tab fewer">−</button><output id="game-most">15</output><button id="game-more" aria-label="One tab more">+</button></div></div>
+    <p id="working" role="status"></p>
+    <p id="game-about"></p>
     <div class="field" style="max-width:460px"><label for="find">Find an item or group</label><input id="find" autocomplete="off" placeholder="prayer potion"></div>
     <p id="found" role="status"></p>
     <div class="panels" id="groups"></div>
   </section>
+  <section id="graph" hidden>
+    <div class="row" style="margin-top:0"><button id="graph-list">Your list</button><button id="graph-game">Whole game</button><button id="graph-back" hidden>Back to all groups</button></div>
+    <div class="row"><button id="graph-natural">Natural groups</button><button id="graph-tabs">Tabs</button>
+      <div class="most" role="group" aria-label="Number of tabs"><button id="graph-fewer" aria-label="One tab fewer">−</button><output id="graph-most">15</output><button id="graph-more" aria-label="One tab more">+</button></div></div>
+    <p id="graph-working" class="working" role="status"></p>
+    <p id="graph-about"></p>
+    <div style="max-width:460px"><label for="graph-find">Find an item</label><input id="graph-find" autocomplete="off" placeholder="coal"><div class="row" id="graph-picks"></div></div>
+    <div id="stage">
+      <div class="canvas"><canvas id="canvas" role="img" aria-label="Graph of linked items. Use the search above to pick an item and read its links."></canvas>
+        <div><button id="zoom-out" aria-label="Zoom out">−</button><button id="zoom-in" aria-label="Zoom in">+</button><button id="zoom-fit">Fit</button></div></div>
+      <div id="why" aria-live="polite"></div>
+    </div>
+  </section>
+  <dialog id="move" aria-labelledby="move-title"></dialog>
 </main>
 <script type="module">
-import { openData, readList, suggest, groupList, nameKey, MOST_ITEMS } from './grouping.js';
+import { openData, readList, suggest, groupList, nameKey, tune, MOST_ITEMS } from './grouping.js';
+import { unpackGroups } from './whole_game.js';
+import { setUpGraph } from './graph-view.js';
+import { setUpCorrections } from './correct-view.js';
 
 const EXAMPLE = `Coins
 Air rune x 5000
@@ -160,7 +270,27 @@ Divine charge`;
 const FIRST = 24, PAGE = 200;
 const $ = (id) => document.getElementById(id);
 const KEY = 'bank-sorter';
-let db, result, state = { text: EXAMPLE, most: 15, view: 'natural' };
+// [setting, name, what it means, lowest, highest, step]
+const WEIGHTS = [
+  ['same_page', 'Same wiki page', 'Doses and variants of one item'],
+  ['equipment_set', 'Equipment set', 'Pieces of one set'],
+  ['recipe', 'Recipe', 'Made together, or from the same materials'],
+  ['direct_link', 'Direct link', 'One item’s wiki page links to the other’s'],
+  ['category', 'Category', 'In the same wiki categories'],
+  ['template', 'Template', 'The same boxes on their wiki pages'],
+  ['shared_links', 'Shared links', 'Their wiki pages link to the same things'],
+  ['skill', 'Skill', 'Used by the same skill'],
+].map((s) => [...s, 0, 10, 0.5]);
+const TUNINGS = [
+  ['damping', 'Damping', 'Higher means that sharing only common traits counts for less', 0, 2, 0.05],
+  ['max_tag_share', 'Most common trait allowed', 'Traits on more than this share of all items are ignored', 0.01, 1, 0.01],
+  ['min_common_items', 'Always allowed up to', 'Traits on no more than this many items are never ignored', 0, 1000, 10],
+  ['min_weight', 'Weakest match kept', 'Matches scoring below this are dropped', 0, 0.3, 0.005],
+  ['max_neighbours', 'Max neighbours', 'Matches each item keeps. Whole game only', 5, 105, 5],
+];
+const ALL_ZERO = 'Every weight is at 0, so there is nothing to sort by. Raise at least one.';
+const OFF = 105;  // the last step of the max neighbours slider
+let base, db, canSort, defaults, game, result, state = { changes: {}, text: EXAMPLE, most: 15, view: 'natural', gameMost: 15, gameView: 'natural', graph: 'list', corrections: [] };
 
 // Text goes in with textContent, never as markup.
 function el(tag, text, props = {}) {
@@ -171,40 +301,95 @@ function el(tag, text, props = {}) {
 function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* storage is off */ } }
 function saved() { try { return JSON.parse(localStorage.getItem(KEY)) ?? {}; } catch { return {}; } }
 
-/** One group with its items, the first few shown and the rest a page at a time. */
-function panel(name, items, { first = FIRST, hits = new Set() } = {}) {
-  const box = el('article', undefined, { className: 'panel' });
-  const head = el('div', undefined, { className: 'head' });
+/**
+ * One group as a line that opens to show its items, the first few and then a page at
+ * a time. `lead` items come first, and `hits` and `held` ones are marked. `onItem` is
+ * called with an item that is tapped.
+ */
+function panel(name, items, { first = FIRST, hits = new Set(), lead = [], held = new Set(), onItem, open = false, onToggle } = {}) {
+  const box = el('details', undefined, { className: 'panel' });
+  const head = el('summary');
   head.append(el('h3', name), el('b', items.length.toLocaleString('en')));
   box.append(head);
   const list = el('ul'), more = el('button');
-  const ordered = [...items.filter((i) => hits.has(i)), ...items.filter((i) => !hits.has(i))];
-  let shown = 0;
+  let ordered, shown = 0;
   const show = (count) => {
-    list.append(...ordered.slice(shown, shown + count).map((i) =>
-      el('li', db.names[i], { className: hits.has(i) ? 'hit' : '' })));
+    list.append(...ordered.slice(shown, shown + count).map((i) => {
+      const chip = el('li', onItem ? undefined : db.names[i], { className: hits.has(i) ? 'hit' : held.has(i) ? 'held' : '' });
+      if (onItem) chip.append(el('button', db.names[i], { onclick: () => onItem(i), title: held.has(i) ? 'You put this here' : 'Move to another group' }));
+      return chip;
+    }));
     shown = Math.min(shown + count, ordered.length);
     more.hidden = shown === ordered.length;
     more.textContent = `Show ${Math.min(PAGE, ordered.length - shown)} more`;
   };
   more.onclick = () => show(PAGE);
-  box.append(list, more);
-  show(first);
+  const fill = () => {
+    if (ordered) return;
+    const early = new Set([...items.filter((i) => hits.has(i)), ...lead]);
+    ordered = [...early, ...items.filter((i) => !early.has(i))];
+    box.append(list, more);
+    show(first);
+  };
+  if (open) { fill(); box.open = true; }
+  // A click, not the toggle event, which also fires for groups that start open.
+  head.onclick = () => { fill(); onToggle?.(!box.open); };
   return box;
 }
 
+const opened = {};  // for each view, the items of every group that is open
+
+/** Draw groups as panels. After a new sort, a group opens if it holds most of one that was open. */
+function drawPanels(box, view, groups, options = () => ({})) {
+  const owner = new Map();
+  groups.forEach((g, x) => g.items.forEach((i) => owner.set(i, x)));
+  const open = new Set();
+  for (const items of opened[view] ?? []) {
+    const shared = new Map();
+    for (const i of items) if (owner.has(i)) shared.set(owner.get(i), (shared.get(owner.get(i)) ?? 0) + 1);
+    if (shared.size) open.add([...shared].reduce((a, b) => (b[1] > a[1] ? b : a))[0]);
+  }
+  const all = $(`${box}-all`);
+  const remember = () => {
+    opened[view] = [...open].map((x) => groups[x].items);
+    all.textContent = open.size ? 'Collapse all' : 'Open all';
+    all.hidden = !groups.length;
+  };
+  const draw = () => $(box).replaceChildren(...groups.map((g, x) => panel(g.name, g.items, {
+    open: open.has(x), onToggle: (now) => { if (now) open.add(x); else open.delete(x); remember(); }, ...options(g),
+  })));
+  all.onclick = () => {
+    if (open.size) open.clear(); else groups.forEach((_, x) => open.add(x));
+    remember();
+    draw();
+  };
+  remember();
+  draw();
+}
+
 function run() {
+  if (!canSort) { result = null; $('unknown').replaceChildren(); drawPanels('result', 'none', []); $('about').textContent = ALL_ZERO; corrections?.draw(); drawGraph(); return; }
   const read = readList(db, state.text);
   $('unknown').replaceChildren();
   result = null;
   if (read.items.length > MOST_ITEMS) {
-    $('result').replaceChildren();
+    drawPanels('result', 'none', []);
     $('about').textContent = `That is ${read.items.length.toLocaleString('en')} items. The most this page can sort at once is ${MOST_ITEMS.toLocaleString('en')}.`;
+    corrections?.draw();
+    drawGraph();
     return;
   }
   result = { ...groupList(db, read.items, state.most), read };
   drawUnknown(read.unknown);
   draw();
+}
+
+const numbered = (tabs) => tabs.map((t, i) => ({ ...t, name: `${i + 1}. ${t.name}` }));
+
+/** The groups of the list as shown: sorted, then with corrected items where they were put. */
+function listGroups() {
+  const sorted = state.view === 'natural' ? result.natural : numbered(result.tabs);
+  return corrections ? corrections.apply(sorted, result.read.items) : { groups: sorted, held: new Set() };
 }
 
 function draw() {
@@ -220,9 +405,10 @@ function draw() {
     : (state.view === 'natural'
       ? `${count} ${count === 1 ? 'item forms' : 'items form'} ${natural.length} natural ${natural.length === 1 ? 'group' : 'groups'}.`
       : `${count} ${count === 1 ? 'item' : 'items'} sorted into ${tabs.length} ${tabs.length === 1 ? 'tab' : 'tabs'}.`) + again;
-  $('result').replaceChildren(...(state.view === 'natural'
-    ? natural.map((g) => panel(g.name, g.items))
-    : tabs.map((t, i) => panel(`${i + 1}. ${t.name}`, t.items))));
+  const { groups, held } = listGroups();
+  drawPanels('result', `list-${state.view}`, groups, () => ({ held, onItem: corrections?.ask }));
+  corrections?.draw();
+  drawGraph();
 }
 
 function drawUnknown(unknown) {
@@ -248,33 +434,165 @@ function drawUnknown(unknown) {
 }
 
 function drawGame() {
+  const tabbed = state.gameView === 'tabs';
+  const groups = tabbed ? numbered(game.tabs[state.gameMost - 1]) : game.natural;
+  for (const v of ['natural', 'tabs']) $(`game-${v}`).setAttribute('aria-pressed', state.gameView === v);
+  $('game-most').textContent = state.gameMost;
+  $('game-tabs').textContent = `Tabs (${state.gameMost})`;
+  $('game-about').textContent = tabbed
+    ? 'Every item is in one tab, and each number of tabs is sorted afresh. Names come from wiki categories, so a few fit loosely.'
+    : 'These are the groups that all bankable items fall into by themselves. Names come from wiki categories, so a few fit loosely. Similar groups can share a name with a number.';
+  $('game-natural').textContent = `Natural groups (${game.natural.length})`;
   const typed = nameKey($('find').value);
-  const everything = db.natural.map((g) => ({ g, hits: new Set() }));
+  const everything = groups.map((g) => ({ g, hits: new Set() }));
   let shown = everything;
   if (typed) {
-    shown = db.natural.map((g) => ({ g, hits: new Set(g.items.filter((i) => nameKey(db.names[i]).includes(typed))) }))
+    shown = groups.map((g) => ({ g, hits: new Set(g.items.filter((i) => nameKey(db.names[i]).includes(typed))) }))
       .filter(({ g, hits }) => hits.size || nameKey(g.name).includes(typed))
       .sort((a, b) => b.hits.size - a.hits.size);
   }
   const hits = shown.reduce((n, s) => n + s.hits.size, 0);
-  $('found').textContent = typed ? `${hits.toLocaleString('en')} matching items in ${shown.length} ${shown.length === 1 ? 'group' : 'groups'}.` : '';
-  $('groups').replaceChildren(...shown.map(({ g, hits: h }) => {
-    if (h.size) return panel(g.name, g.items, { hits: h, first: Math.min(Math.max(h.size, 8), FIRST) });
+  $('found').textContent = typed ? `${hits.toLocaleString('en')} matching items in ${shown.length} ${tabbed ? 'tab' : 'group'}${shown.length === 1 ? '' : 's'}.` : '';
+  const found = new Map(shown.map((x) => [x.g, x.hits]));
+  // A search opens the groups that hold a match.
+  if (typed) opened.search = shown.filter((x) => x.hits.size).map((x) => x.g.items);
+  drawPanels('groups', typed ? 'search' : `game-${state.gameView}`, shown.map((x) => x.g), (g) => {
+    const own = found.get(g);
     // Lead with the examples: the first items by name are often odd ones.
-    const lead = g.examples.map((name) => g.items.find((i) => db.names[i] === name));
-    const rest = new Set(lead);
-    return panel(g.name, [...lead, ...g.items.filter((i) => !rest.has(i))], { first: lead.length });
-  }));
+    return own.size ? { hits: own, first: Math.min(Math.max(own.size, 8), FIRST) } : { lead: g.examples, first: g.examples.length };
+  });
 }
 
+/** The settings in use: the saved ones with the changes made here. */
+function settings() {
+  const mix = (part) => Object.fromEntries(Object.entries(defaults[part]).map(([k, v]) => [k, state.changes[k] ?? v]));
+  return { weights: mix('weights'), tuning: mix('tuning') };
+}
+
+let showSettings;
+
+function setUpSliders() {
+  const refresh = [];
+  const add = (box, part, [key, name, about, low, high, step]) => {
+    const neighbours = key === 'max_neighbours';
+    const row = el('div'), label = el('label', name, { htmlFor: `set-${key}` }), value = el('output');
+    const slider = el('input', undefined, { type: 'range', id: `set-${key}`, min: low, max: high, step });
+    slider.setAttribute('aria-describedby', `about-${key}`);
+    const read = () => (neighbours && +slider.value === OFF ? 0 : +slider.value);
+    const show = () => {
+      const v = read(), text = neighbours && !v ? 'Off' : String(v);
+      value.textContent = v === defaults[part][key] ? text : `${text} (was ${neighbours && !defaults[part][key] ? 'off' : defaults[part][key]})`;
+      slider.setAttribute('aria-valuetext', text);
+    };
+    slider.oninput = () => {
+      if (read() === defaults[part][key]) delete state.changes[key]; else state.changes[key] = read();
+      show();
+      settingsChanged();
+    };
+    refresh.push(() => { slider.value = (state.changes[key] ?? defaults[part][key]) || (neighbours ? OFF : 0); show(); });
+    label.append(value);
+    row.append(label, slider, el('p', about, { id: `about-${key}`, className: 'soft' }));
+    $(box).append(row);
+  };
+  WEIGHTS.forEach((s) => add('weights', 'weights', s));
+  TUNINGS.forEach((s) => add('tunings', 'tuning', s));
+  const all = () => refresh.forEach((f) => f());
+  all();
+  $('reset').onclick = () => { state.changes = {}; all(); settingsChanged(); };
+  showSettings = all;
+  $('copy-settings').onclick = () => {
+    const { weights, tuning } = settings();
+    copy($('copy-settings'), Object.entries({ ...weights, ...tuning }).map(([k, v]) => `${k} = ${v}`).join('\n'));
+  };
+}
+
+let applying;
+function settingsChanged() {
+  save();
+  showChanged();
+  clearTimeout(applying);
+  applying = setTimeout(() => {
+    applySettings();
+    result = null;
+    if (wholeOnShow()) sortWhole(); else run();
+  }, 250);
+}
+function showChanged() {
+  const count = Object.keys(state.changes).length;
+  $('changed').textContent = count ? ` (${count} changed)` : '';
+  $('reset').disabled = !count;
+}
+function applySettings() {
+  // With every weight at 0 nothing is alike, so there is nothing to sort by.
+  const now = settings();
+  canSort = Object.values(now.weights).some((w) => w > 0);
+  db = canSort ? tune(base, now) : base;
+}
+
+/** Sort the whole game with the settings in use, unless that is what is on show. */
+let worker, asked = 0, starting, wanted, onShow;
+function sortWhole() {
+  const now = settings(), key = JSON.stringify(now), say = (text) => { $('working').textContent = $('graph-working').textContent = text; if (state.graph !== 'game') $('graph-working').textContent = ''; };
+  if (key === wanted) return;
+  wanted = key;
+  clearTimeout(starting);
+  const id = ++asked;
+  const show = (natural, tabs) => { game = { natural: unpackGroups(natural), tabs: tabs.map(unpackGroups) }; onShow = key; say(''); drawGame(); drawGraph(); };
+  if (!canSort) { say(ALL_ZERO); return; }
+  if (key === onShow) { say(''); worker?.terminate(); worker = null; return; }
+  if (key === JSON.stringify(defaults)) { worker?.terminate(); worker = null; show(base.game.natural, base.game.tabs); return; }
+  const failed = (error) => { console.error(error); wanted = null; worker?.terminate(); worker = null; say('The whole game could not be sorted with these settings. The groups below are from before.'); };
+  say('Sorting the whole game with your settings…');
+  starting = setTimeout(() => {
+    try { worker ??= new Worker('./game-worker.js', { type: 'module' }); } catch (error) { failed(error); return; }
+    worker.onerror = (e) => failed(e.message);
+    worker.onmessage = ({ data }) => {
+      if (data.id !== asked) return;
+      if (data.error) failed(data.error);
+      else if (data.tabs) show(data.natural, data.tabs);
+      else say(`Sorting the whole game with your settings… ${Math.floor(data.done * 100)}%. The groups below are from before.`);
+    };
+    worker.postMessage({ id, settings: now });
+  }, 600);
+}
+
+async function copy(button, text) {
+  const label = button.textContent;
+  try { await navigator.clipboard.writeText(text); button.textContent = 'Copied'; }
+  catch { button.textContent = 'Copy failed'; }
+  setTimeout(() => { button.textContent = label; }, 1500);
+}
+
+const VIEWS = { '#list': ['sort', 'go-list'], '#game': ['game', 'go-game'], '#graph': ['graph', 'go-graph'] };
+const wholeOnShow = () => location.hash === '#game' || (location.hash === '#graph' && state.graph === 'game');
+
 function route() {
-  const game = location.hash === '#game';
-  $('sort').hidden = game;
-  $('game').hidden = !game;
-  $('go-list').toggleAttribute('aria-current', false);
-  $('go-game').toggleAttribute('aria-current', false);
-  $(game ? 'go-game' : 'go-list').setAttribute('aria-current', 'page');
-  if (game && !$('groups').childElementCount) drawGame();
+  const [shown] = VIEWS[location.hash] ?? VIEWS['#list'];
+  for (const [section, link] of Object.values(VIEWS)) {
+    $(section).hidden = section !== shown;
+    if (section === shown) $(link).setAttribute('aria-current', 'page'); else $(link).removeAttribute('aria-current');
+  }
+  if (wholeOnShow()) {
+    if (!$('groups').childElementCount) drawGame();
+    sortWhole();
+    drawGraph();
+  } else if (!result) run(); else drawGraph();
+}
+
+let graph, corrections;
+/** Draw the Graph tab, if it is on show, with the groups that the other tabs show. */
+function drawGraph() {
+  if (!graph || location.hash !== '#graph') return;
+  const whole = state.graph === 'game', view = whole ? state.gameView : state.view;
+  for (const v of ['natural', 'tabs']) $(`graph-${v}`).setAttribute('aria-pressed', view === v);
+  $('graph-most').textContent = whole ? state.gameMost : state.most;
+  $('graph-working').textContent = whole ? $('working').textContent : '';
+  graph.update();
+}
+function graphSource() {
+  if (state.graph === 'game') return canSort ? { db, groups: state.gameView === 'natural' ? game.natural : numbered(game.tabs[state.gameMost - 1]) } : null;
+  if (!result?.read.items.length) return null;
+  return { db, groups: listGroups().groups, items: result.read.items };
 }
 
 function setText(text) { state.text = text; $('items').value = text; save(); run(); }
@@ -298,14 +616,24 @@ async function start(kept) {
   $('items').value = state.text;
   window.claude?.hot?.snapshot?.(() => state);
   try {
-    db = await load();
+    base = await load();
   } catch (error) {
     console.error(error);
     $('status').textContent = 'The item data did not load. Check your connection and reload the page.';
     return;
   }
   $('status').hidden = true;
-  $('game-title').textContent = `${db.n.toLocaleString('en')} items, ${db.natural.length} natural groups`;
+  defaults = base.settings;
+  // The saved settings may have caught up with a change made here.
+  const all = { ...defaults.weights, ...defaults.tuning };
+  state.changes = Object.fromEntries(Object.entries(state.changes).filter(([k, v]) => k in all && v !== all[k]));
+  setUpSliders();
+  showChanged();
+  applySettings();
+  game = { natural: unpackGroups(base.game.natural), tabs: base.game.tabs.map(unpackGroups) };
+  onShow = JSON.stringify(defaults);
+  $('tuning').hidden = false;
+  $('game-title').textContent = `All ${base.n.toLocaleString('en')} bankable items`;
   $('items').oninput = () => { state.text = $('items').value; save(); };
   $('run').onclick = () => {
     $('about').textContent = 'Sorting…';
@@ -318,7 +646,7 @@ async function start(kept) {
     state.most = Math.min(15, Math.max(1, state.most + by));
     state.view = 'tabs';
     save();
-    $('most').textContent = state.most;
+    $('most').textContent = $('graph-most').textContent = state.most;
     $('about').textContent = 'Sorting…';
     // A big bank takes a moment, so wait for the last of several quick taps.
     clearTimeout(sorting);
@@ -327,6 +655,37 @@ async function start(kept) {
   $('fewer').onclick = () => most(-1);
   $('more').onclick = () => most(1);
   for (const v of ['natural', 'tabs']) $(`show-${v}`).onclick = () => { state.view = v; save(); draw(); };
+  const gameMost = (by) => {
+    state.gameMost = Math.min(game.tabs.length, Math.max(1, state.gameMost + by));
+    state.gameView = 'tabs';
+    save();
+    drawGame();
+    drawGraph();
+  };
+  $('game-fewer').onclick = () => gameMost(-1);
+  $('game-more').onclick = () => gameMost(1);
+  for (const v of ['natural', 'tabs']) $(`game-${v}`).onclick = () => { state.gameView = v; save(); drawGame(); };
+  corrections = setUpCorrections({
+    $, el, base, state, save, redraw: draw,
+    weightNames: Object.fromEntries(WEIGHTS),
+    startWorker: () => new Worker('./game-worker.js', { type: 'module' }),
+    now: () => (result && canSort ? { db, items: result.read.items, natural: result.natural, tabs: result.tabs, view: state.view, count: state.most, settings: settings() } : null),
+    useWeights: (weights) => {
+      for (const [k, w] of Object.entries(weights)) if (w === defaults.weights[k]) delete state.changes[k]; else state.changes[k] = w;
+      showSettings();
+      settingsChanged();
+    },
+  });
+  graph = setUpGraph({ $, el, state, save, source: graphSource, move: (item) => corrections.ask(item) });
+  $('graph').addEventListener('source', route);
+  const inGame = () => state.graph === 'game';
+  $('graph-fewer').onclick = () => (inGame() ? gameMost : most)(-1);
+  $('graph-more').onclick = () => (inGame() ? gameMost : most)(1);
+  for (const v of ['natural', 'tabs']) $(`graph-${v}`).onclick = () => {
+    state[inGame() ? 'gameView' : 'view'] = v;
+    save();
+    if (inGame()) { drawGame(); drawGraph(); } else draw();
+  };
   $('add').oninput = () => $('picks').replaceChildren(...suggest(db, $('add').value).map((i) =>
     el('button', db.names[i], { onclick: () => {
       setText(`${state.text.trimEnd()}\n${db.names[i]}`.trimStart());
@@ -334,13 +693,11 @@ async function start(kept) {
       $('picks').replaceChildren();
       $('add').focus();
     } })));
-  $('copy').onclick = async () => {
+  $('copy').onclick = () => {
     if (!result) return;
-    const groups = state.view === 'tabs' ? result.tabs : result.natural;
-    const text = groups.map((g, i) => `${i + 1}. ${g.name}\n${g.items.map((x) => db.names[x]).join('\n')}`).join('\n\n');
-    try { await navigator.clipboard.writeText(text); $('copy').textContent = 'Copied'; }
-    catch { $('copy').textContent = 'Copy failed'; }
-    setTimeout(() => { $('copy').textContent = 'Copy'; }, 1500);
+    const { groups } = listGroups();
+    const text = groups.map((g, i) => `${i + 1}. ${g.name.replace(/^\d+\. /, '')}\n${g.items.map((x) => db.names[x]).join('\n')}`).join('\n\n');
+    copy($('copy'), text);
   };
   let wait;
   $('find').oninput = () => { clearTimeout(wait); wait = setTimeout(drawGame, 200); };

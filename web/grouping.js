@@ -4,7 +4,7 @@
 /** Scoring every pair takes memory, so a phone needs a limit. A full bank is well below it. */
 export const MOST_ITEMS = 4000;
 
-/** Undo the packing of web/build_data.py and index the item names. */
+/** Undo the packing of web/build_data.py, index the item names and apply the saved settings. */
 export function openData(data) {
   const n = data.names.length;
   const unpack = (row, from) => {
@@ -13,14 +13,10 @@ export function openData(data) {
   };
   const rarity = (count) => Math.log(n / Math.max(count, 1)) / Math.log(n);
 
-  const signals = Object.entries(data.signals).map(([name, { of, rows, count, share }]) => {
-    const value = count.map(rarity);
-    const tags = rows.map((r) => unpack(r, 1));
-    // A tag that no other item has can't match, but it still makes an item more distinct.
-    const norm = rows.map((r, i) =>
-      Math.sqrt(tags[i].reduce((sum, t) => sum + value[t] ** 2, r[0]) + data.damping));
-    return { name, of, tags, value, norm, share };
-  });
+  // `alone` is how many tags no other item has. They can't match, but make an item more distinct.
+  const raw = Object.entries(data.signals).map(([name, { of, rows, count }]) => ({
+    name, of, count, value: count.map(rarity), alone: rows.map((r) => r[0]), tags: rows.map((r) => unpack(r, 1)),
+  }));
 
   const linkRows = data.links.rows.map((r) => unpack(r, 0));
   const linkedBy = new Uint32Array(n);
@@ -38,12 +34,29 @@ export function openData(data) {
     if (!bySpelling.has(spelling(key))) bySpelling.set(spelling(key), i);
     for (const w of new Set(key.split(' '))) words.has(w) ? words.get(w).push(i) : words.set(w, [i]);
   }
-  const labels = signals.find((s) => s.name === 'category');
-  return {
-    n, names: data.names, ids: data.ids, natural: data.natural, byName, byId, bySpelling, words, signals,
-    minWeight: data.minWeight,
-    links: { of: data.links.of, rows: linkRows, value: Array.from(linkedBy, rarity), share: data.links.share },
+  const labels = raw.find((s) => s.name === 'category');
+  return tune({
+    n, names: data.names, ids: data.ids, byName, byId, bySpelling, words, raw,
+    settings: data.settings, game: data.game,
+    links: { of: data.links.of, rows: linkRows, value: Array.from(linkedBy, rarity) },
     labelsOf: (i) => (labels ? labels.tags[labels.of[i]].map((t) => data.labels[t]).filter(Boolean) : []),
+  }, data.settings);
+}
+
+/** The same data with other settings: { weights, tuning }, as in association_weights.toml. */
+export function tune(db, { weights, tuning }) {
+  const total = Object.values(weights).reduce((a, b) => a + b, 0);
+  if (!total) throw new RangeError('at least one weight must be above 0');
+  const limit = Math.max(tuning.max_tag_share * db.n, tuning.min_common_items);
+  const signals = db.raw.filter(({ name }) => weights[name]).map(({ name, of, count, value, alone, tags }) => {
+    const kept = tags.map((row) => row.filter((t) => count[t] <= limit));
+    const norm = kept.map((row, r) =>
+      Math.sqrt(row.reduce((sum, t) => sum + value[t] ** 2, alone[r]) + tuning.damping) || 1);
+    return { name, of, tags: kept, value, norm, share: weights[name] / total };
+  });
+  return {
+    ...db, signals, minWeight: tuning.min_weight, mostMatches: tuning.max_neighbours,
+    links: { ...db.links, share: weights.direct_link / total },
   };
 }
 
@@ -80,9 +93,12 @@ function findItem(db, text) {
   return undefined;
 }
 
+const CUT_SHORT = 'the rest of a list that was cut short';
+
 /**
  * Read a pasted list: one item per line, or several split by commas, semicolons
- * or tabs. Amounts are ignored. A line of digits only is an item id.
+ * or tabs. Amounts are ignored. A line of digits only is an item id, and a line
+ * from the BankList plugin holds many.
  */
 export function readList(db, text) {
   const items = new Set(), unknown = [];
@@ -91,6 +107,22 @@ export function readList(db, text) {
   for (const line of text.split(/\r?\n/)) {
     const whole = line.trim();
     if (!whole) continue;
+    if (whole.startsWith('bank-ids:')) {
+      // From the BankList plugin: "bank-ids: 385 995 end", in one or more pieces.
+      for (const piece of whole.split('bank-ids:').slice(1)) {
+        const ids = piece.match(/\d+/g) ?? [];
+        if (!/\bend\s*$/.test(piece)) {
+          ids.pop();  // cut short, so the last number may be incomplete
+          unknown.push(CUT_SHORT);
+        }
+        for (const id of ids) {
+          const item = db.byId.get(id);
+          if (item === undefined) unknown.push(`item number ${id}`);
+          else add(item);
+        }
+      }
+      continue;
+    }
     const direct = /^\d+$/.test(whole) ? db.byId.get(whole) : findItem(db, whole);
     if (direct !== undefined) { add(direct); continue; }
     // Digits in a split line are amounts or tab numbers, not ids.
@@ -107,6 +139,7 @@ export function readList(db, text) {
 
 /** Items whose names best fit what was typed: whole words, word starts, then small typos. */
 export function suggest(db, text, count = 6) {
+  if (text === CUT_SHORT || /^item number \d+$/.test(text)) return [];
   const typed = nameKey(text).split(' ').filter(Boolean);
   if (!typed.length) return [];
   const score = new Map();
@@ -162,17 +195,31 @@ export function scoreList(db, items) {
   return rows;
 }
 
+/** What the score of two items is made of: { signal: part of the score }, for the signals they share. */
+export function explain(db, a, b) {
+  const parts = {};
+  for (const { name, of, tags, value, norm, share } of db.signals) {
+    const other = new Set(tags[of[b]]);
+    const sum = tags[of[a]].reduce((s, t) => s + (other.has(t) ? value[t] ** 2 : 0), 0);
+    if (sum) parts[name] = share * sum / (norm[of[a]] * norm[of[b]]);
+  }
+  const links = (x, y) => (db.links.rows[db.links.of[x]].includes(y) ? db.links.value[y] / 2 : 0);
+  const linked = db.links.share * (links(a, b) + links(b, a));
+  if (linked) parts.direct_link = linked;
+  return parts;
+}
+
 /**
  * Keep each item's best matches. The full graph keeps 25, but on a list of a few
  * hundred items that links nearly everything and only a handful of broad groups
  * come out. Fewer matches, with strong ones counting for more, bring out the
  * groups a player would recognise. Both numbers were picked by eye on sample banks.
  */
-function strongest(scores, minWeight, keep = 8, power = 3) {
+export function strongest(scores, minWeight, keep = 8, power = 3) {
   const links = scores.map(() => new Map());
   scores.forEach((row, x) => {
     const near = [];
-    row.forEach((v, y) => { if (v >= minWeight) near.push(y); });
+    row.forEach((v, y) => { if (v > 0 && v >= minWeight) near.push(y); });
     near.sort((a, b) => row[b] - row[a] || a - b);
     for (const y of near.slice(0, keep)) { links[x].set(y, row[y] ** power); links[y].set(x, row[y] ** power); }
   });
@@ -310,11 +357,14 @@ export function settle(links, owner, resolution) {
   }
 }
 
-/** Name groups after wiki categories that are common inside and rare outside, else a shared word. */
-function nameGroups(db, groups) {
-  const wordsOf = (i) => new Set((db.names[i].toLowerCase().match(/[a-z]{3,}/g) ?? [])
+export function wordsOf(db, i) {
+  return new Set((db.names[i].toLowerCase().match(/[a-z]{3,}/g) ?? [])
     .filter((w) => !['the', 'and', 'for', 'from', 'with'].includes(w)).map((w) => w[0].toUpperCase() + w.slice(1)));
-  const kinds = [(i) => new Set(db.labelsOf(i)), wordsOf];
+}
+
+/** Name groups after wiki categories that are common inside and rare outside, else a shared word. */
+export function nameGroups(db, groups) {
+  const kinds = [(i) => new Set(db.labelsOf(i)), (i) => wordsOf(db, i)];
   const count = (items, kind) => {
     const c = new Map();
     for (const i of items) for (const l of kind(i)) c.set(l, (c.get(l) ?? 0) + 1);

@@ -56,7 +56,9 @@ def test_items_past_the_old_500_limit_are_scored():
     ("Raw shark", {"Shark"}),
 ])
 def test_closest_matches_make_sense(sample, item, expected):
-    g = a.build_item_graph(sample)
+    # Weights that favour what items are made from, whatever association_weights.toml says now.
+    weights = dict(same_page=5, equipment_set=5, recipe=4, direct_link=2, category=2, template=1, shared_links=1, skill=1)
+    g = a.build_item_graph(sample, config=dataclasses.replace(a.load_config(), weights=weights))
     assert {n for n, _ in a.closest(g, item, len(expected))} == expected
 
 
@@ -167,3 +169,11 @@ def test_command_line_output_loads_back(tmp_path, capsys):
     assert "tags" in g.nodes["Rune platebody"]
     printed = capsys.readouterr().out
     assert "MADE-UP SAMPLE" in printed and "Rune platelegs" in printed
+
+
+def test_too_many_matches_for_the_graph_are_refused(monkeypatch):
+    monkeypatch.setattr(a, "MOST_EDGES", 10)
+    wiki = {f"Item {i}": {"categories": ["Same"]} for i in range(20)} | filler(20)
+    config = dataclasses.replace(a.load_config(), max_neighbours=0)
+    with pytest.raises(ValueError, match="max_neighbours"):
+        a.build_item_graph(wiki, config=config)

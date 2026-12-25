@@ -39,6 +39,7 @@ SIGNALS = ("same_page", "equipment_set", "recipe", "direct_link", "category", "t
            "shared_links", "skill")
 TUNING = ("damping", "max_tag_share", "min_common_items", "min_weight", "max_neighbours")
 ROWS_PER_CHUNK = 512  # affects memory use only
+MOST_EDGES = 5_000_000  # a networkx graph with more needs over 2 GB of memory
 
 SKILLS = frozenset("""agility archaeology attack constitution construction cooking
 crafting defence divination dungeoneering farming firemaking fishing fletching
@@ -73,8 +74,8 @@ def load_config(path=WEIGHTS_FILE):
                              f"unknown {sorted(set(found) - set(expected))}")
     if any(w < 0 for w in weights.values()) or not any(weights.values()):
         raise ValueError(f"{path}: weights must be 0 or more, with at least one above 0")
-    if tuning["damping"] < 0 or tuning["max_neighbours"] < 1:
-        raise ValueError(f"{path}: damping must be 0 or more and max_neighbours at least 1")
+    if tuning["damping"] < 0 or tuning["max_neighbours"] < 0:
+        raise ValueError(f"{path}: damping and max_neighbours must be 0 or more")
     return Config(weights=weights, **tuning)
 
 
@@ -263,7 +264,7 @@ class ItemScorer:
             graph.add_node(node, name=name, tags=[
                 re.sub(r"^Category:", "", c) for c in page.get("categories") or ()])
         n = len(nodes)
-        k = min(self.config.max_neighbours, n - 1)
+        k = min(self.config.max_neighbours or n, n - 1)
         for start in range(0, n if n > 1 else 0, ROWS_PER_CHUNK):
             rows = np.arange(start, min(start + ROWS_PER_CHUNK, n))
             scores = self._scores(rows)
@@ -273,6 +274,10 @@ class ItemScorer:
                 for j, value in zip(neighbours, values):
                     if value > 0 and value >= self.config.min_weight:
                         graph.add_edge(nodes[row], nodes[j], weight=float(value))
+            if graph.number_of_edges() > MOST_EDGES:
+                raise ValueError(
+                    f"more than {MOST_EDGES:,} matches, too many for this graph. Set max_neighbours to a number "
+                    "such as 25 for it. The bank sorter page (web/build_data.py) has no such limit.")
         return graph
 
     def explain(self, a, b):
