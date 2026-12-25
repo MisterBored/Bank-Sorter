@@ -38,9 +38,15 @@ export function openData(data) {
     if (!bySpelling.has(spelling(key))) bySpelling.set(spelling(key), i);
     for (const w of new Set(key.split(' '))) words.has(w) ? words.get(w).push(i) : words.set(w, [i]);
   }
+  // One entry per number of tabs; each item's letter says which tab it is in.
+  const tabs = data.tabs.map(({ names, examples, of }) => {
+    const groups = names.map((name, g) => ({ name, examples: examples[g], items: [] }));
+    for (let i = 0; i < n; i++) groups[of.charCodeAt(i) - 97].items.push(i);
+    return groups;
+  });
   const labels = signals.find((s) => s.name === 'category');
   return {
-    n, names: data.names, ids: data.ids, natural: data.natural, byName, byId, bySpelling, words, signals,
+    n, names: data.names, ids: data.ids, natural: data.natural, tabs, byName, byId, bySpelling, words, signals,
     minWeight: data.minWeight,
     links: { of: data.links.of, rows: linkRows, value: Array.from(linkedBy, rarity), share: data.links.share },
     labelsOf: (i) => (labels ? labels.tags[labels.of[i]].map((t) => data.labels[t]).filter(Boolean) : []),

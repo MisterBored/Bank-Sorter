@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Bank sorter</title>
-<meta name="claude:search" content="A RuneScape 3 bank sorter. Paste a list of items to see the natural groups they form and sort them into any number of bank tabs from 1 to 15, then copy the result. A second view lists the natural groups of every bankable item in the game, with a search. Looks like the in-game bank window: brown stone, yellow text. Also called a bank tab organiser or item grouping tool.">
+<meta name="claude:search" content="A RuneScape 3 bank sorter. Paste a list of items to see the natural groups they form and sort them into any number of bank tabs from 1 to 15, then copy the result. A second view shows every bankable item in the game in natural groups or sorted into 1 to 15 tabs, with a search. Looks like the in-game bank window: brown stone, yellow text. Also called a bank tab organiser or item grouping tool.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@600&family=Nunito+Sans:wght@400;700&display=swap">
 <style>
@@ -75,7 +75,10 @@ button.main,button[aria-pressed=true]{background:var(--gold);border-color:var(--
   </section>
   <section id="game" hidden>
     <h2 id="game-title"></h2>
-    <p>These are the groups that all bankable items fall into before any merging into tabs. Names come from wiki categories, so a few fit loosely. Similar groups can share a name with a number.</p>
+    <div class="row"><button id="game-natural">Natural groups</button><button id="game-tabs">Tabs</button></div>
+    <div class="field"><label id="game-most-label">Number of tabs</label>
+      <div class="most" role="group" aria-labelledby="game-most-label"><button id="game-fewer" aria-label="One tab fewer">−</button><output id="game-most">15</output><button id="game-more" aria-label="One tab more">+</button></div></div>
+    <p id="game-about"></p>
     <div class="field" style="max-width:460px"><label for="find">Find an item or group</label><input id="find" autocomplete="off" placeholder="prayer potion"></div>
     <p id="found" role="status"></p>
     <div class="panels" id="groups"></div>
@@ -160,7 +163,7 @@ Divine charge`;
 const FIRST = 24, PAGE = 200;
 const $ = (id) => document.getElementById(id);
 const KEY = 'bank-sorter';
-let db, result, state = { text: EXAMPLE, most: 15, view: 'natural' };
+let db, result, state = { text: EXAMPLE, most: 15, view: 'natural', gameMost: 15, gameView: 'natural' };
 
 // Text goes in with textContent, never as markup.
 function el(tag, text, props = {}) {
@@ -248,16 +251,24 @@ function drawUnknown(unknown) {
 }
 
 function drawGame() {
+  const tabbed = state.gameView === 'tabs';
+  const groups = tabbed ? db.tabs[state.gameMost - 1].map((t, i) => ({ ...t, name: `${i + 1}. ${t.name}` })) : db.natural;
+  for (const v of ['natural', 'tabs']) $(`game-${v}`).setAttribute('aria-pressed', state.gameView === v);
+  $('game-most').textContent = state.gameMost;
+  $('game-tabs').textContent = `Tabs (${state.gameMost})`;
+  $('game-about').textContent = tabbed
+    ? 'Every item is in one tab, and each number of tabs is sorted afresh. Names come from wiki categories, so a few fit loosely.'
+    : 'These are the groups that all bankable items fall into by themselves. Names come from wiki categories, so a few fit loosely. Similar groups can share a name with a number.';
   const typed = nameKey($('find').value);
-  const everything = db.natural.map((g) => ({ g, hits: new Set() }));
+  const everything = groups.map((g) => ({ g, hits: new Set() }));
   let shown = everything;
   if (typed) {
-    shown = db.natural.map((g) => ({ g, hits: new Set(g.items.filter((i) => nameKey(db.names[i]).includes(typed))) }))
+    shown = groups.map((g) => ({ g, hits: new Set(g.items.filter((i) => nameKey(db.names[i]).includes(typed))) }))
       .filter(({ g, hits }) => hits.size || nameKey(g.name).includes(typed))
       .sort((a, b) => b.hits.size - a.hits.size);
   }
   const hits = shown.reduce((n, s) => n + s.hits.size, 0);
-  $('found').textContent = typed ? `${hits.toLocaleString('en')} matching items in ${shown.length} ${shown.length === 1 ? 'group' : 'groups'}.` : '';
+  $('found').textContent = typed ? `${hits.toLocaleString('en')} matching items in ${shown.length} ${tabbed ? 'tab' : 'group'}${shown.length === 1 ? '' : 's'}.` : '';
   $('groups').replaceChildren(...shown.map(({ g, hits: h }) => {
     if (h.size) return panel(g.name, g.items, { hits: h, first: Math.min(Math.max(h.size, 8), FIRST) });
     // Lead with the examples: the first items by name are often odd ones.
@@ -305,7 +316,8 @@ async function start(kept) {
     return;
   }
   $('status').hidden = true;
-  $('game-title').textContent = `${db.n.toLocaleString('en')} items, ${db.natural.length} natural groups`;
+  $('game-title').textContent = `All ${db.n.toLocaleString('en')} bankable items`;
+  $('game-natural').textContent = `Natural groups (${db.natural.length})`;
   $('items').oninput = () => { state.text = $('items').value; save(); };
   $('run').onclick = () => {
     $('about').textContent = 'Sorting…';
@@ -327,6 +339,15 @@ async function start(kept) {
   $('fewer').onclick = () => most(-1);
   $('more').onclick = () => most(1);
   for (const v of ['natural', 'tabs']) $(`show-${v}`).onclick = () => { state.view = v; save(); draw(); };
+  const gameMost = (by) => {
+    state.gameMost = Math.min(db.tabs.length, Math.max(1, state.gameMost + by));
+    state.gameView = 'tabs';
+    save();
+    drawGame();
+  };
+  $('game-fewer').onclick = () => gameMost(-1);
+  $('game-more').onclick = () => gameMost(1);
+  for (const v of ['natural', 'tabs']) $(`game-${v}`).onclick = () => { state.gameView = v; save(); drawGame(); };
   $('add').oninput = () => $('picks').replaceChildren(...suggest(db, $('add').value).map((i) =>
     el('button', db.names[i], { onclick: () => {
       setText(`${state.text.trimEnd()}\n${db.names[i]}`.trimStart());

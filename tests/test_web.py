@@ -5,6 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import networkx as nx
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -148,3 +149,23 @@ def test_a_cut_plugin_list_does_not_add_a_wrong_item(js):
     ids = {i["name"]: i["id"] for i in ITEMS}
     out = js(f"tools.readList(db, 'bank-ids: {ids['Lobster']} 1')")
     assert len(out["items"]) == 1 and out["unknown"] == ["the rest of a list that was cut short"]
+
+
+def test_the_whole_game_is_sorted_into_each_number_of_tabs(js):
+    tabs = js("db.tabs")
+    assert len(tabs) == 15
+    for count, split in enumerate(tabs, 1):
+        # The made-up items have about four themes, so high counts give fewer tabs.
+        assert len(split) == count if count <= len(THEMES) else len(split) <= count
+        assert sorted(i for t in split for i in t["items"]) == list(range(len(ITEMS)))
+        assert all(t["name"] and t["examples"] for t in split)
+    names = [i["name"] for i in ITEMS]
+    four = [{names[i] for i in t["items"]} for t in tabs[3]]
+    assert all(any(set(theme) <= t for t in four) for theme in THEMES.values())
+
+
+def test_items_settle_in_the_group_they_are_tied_to():
+    graph = nx.Graph()
+    graph.add_weighted_edges_from([*((a, b, 1) for g in ("abc", "xyz") for a in g for b in g if a < b), ("c", "x", 0.1)])
+    settled = build_data._settle(graph, [{"a", "b"}, {"c", "x", "y", "z"}])
+    assert settled == [set("abc"), set("xyz")]
