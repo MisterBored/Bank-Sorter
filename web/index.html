@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Bank sorter</title>
-<meta name="claude:search" content="A RuneScape 3 bank sorter. Paste a list of items to see the natural groups they form and sort them into any number of bank tabs from 1 to 15, then copy the result. A second view shows every bankable item in the game in natural groups or sorted into 1 to 15 tabs, with a search. Looks like the in-game bank window: brown stone, yellow text. Also called a bank tab organiser or item grouping tool.">
+<meta name="claude:search" content="A RuneScape 3 bank sorter. Paste a list of items to see the natural groups they form and sort them into any number of bank tabs from 1 to 15, then copy the result. A second view shows every bankable item in the game in natural groups or sorted into 1 to 15 tabs, with a search. Sliders change how much each kind of similarity counts. Looks like the in-game bank window: brown stone, yellow text. Also called a bank tab organiser or item grouping tool.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@600&family=Nunito+Sans:wght@400;700&display=swap">
 <style>
@@ -47,6 +47,25 @@ button.main,button[aria-pressed=true]{background:var(--gold);border-color:var(--
 #unknown:empty,#picks:empty{display:none}
 #unknown{border:2px solid #e0705f;border-radius:8px;padding:12px;margin-top:14px}
 #unknown ul{list-style:none;padding:0;margin:8px 0 0;display:grid;gap:10px}
+#tuning{background:var(--panel);border:2px solid var(--edge);border-radius:8px;padding:0 14px;margin-bottom:22px}
+#tuning summary{font-weight:700;font-size:19px;color:var(--gold);padding:12px 0;cursor:pointer}
+#tuning summary{position:sticky;top:0;background:var(--panel);z-index:1}
+/* Stay in sight beside or above the groups, to see them change. */
+#tuning[open]{padding-bottom:14px;position:sticky;top:0;z-index:2;max-height:46vh;overflow-y:auto}
+@media(min-width:1000px){
+main:has(#tuning[open]){max-width:1500px;display:grid;grid-template-columns:310px minmax(0,1fr);gap:0 24px;align-items:start}
+main:has(#tuning[open])>*{grid-column:2}
+main>#tuning[open]{grid-column:1;grid-row:1/99;top:12px;max-height:calc(100vh - 24px)}
+main:has(#tuning[open]) #sort{grid-template-columns:270px minmax(0,1fr)}
+}
+.sliders{display:grid;gap:10px 26px;margin:10px 0 18px}
+.sliders input{min-height:36px}
+@media(min-width:620px){.sliders{grid-template-columns:repeat(auto-fill,minmax(270px,1fr))}}
+.sliders label{display:flex;justify-content:space-between;gap:10px;margin:0}
+.sliders output{color:var(--gold)}
+.sliders p{font-size:14px;line-height:1.35;margin:0}
+input[type=range]{padding:0;border:0;background:none;accent-color:var(--gold);cursor:pointer;display:block}
+#working{color:var(--gold);font-weight:700}
 </style>
 </head>
 <body>
@@ -56,6 +75,15 @@ button.main,button[aria-pressed=true]{background:var(--gold);border-color:var(--
 </div></header>
 <main>
   <p id="status" role="status">Loading the item data…</p>
+  <details id="tuning" hidden>
+    <summary>Weights and tuning<span id="changed"></span></summary>
+    <p>A weight is how much one kind of similarity counts when two items are compared. Only the ratios between weights matter. Your list is sorted again as you move a slider. The whole game takes longer, and starts once you stop.</p>
+    <h3>Weights</h3>
+    <div class="sliders" id="weights"></div>
+    <h3>Tuning</h3>
+    <div class="sliders" id="tunings"></div>
+    <div class="row"><button id="reset">Reset</button><button id="copy-settings">Copy settings</button></div>
+  </details>
   <section id="sort" hidden>
     <div>
       <label for="items">Items, one per line</label>
@@ -78,6 +106,7 @@ button.main,button[aria-pressed=true]{background:var(--gold);border-color:var(--
     <div class="row"><button id="game-natural">Natural groups</button><button id="game-tabs">Tabs</button></div>
     <div class="field"><label id="game-most-label">Number of tabs</label>
       <div class="most" role="group" aria-labelledby="game-most-label"><button id="game-fewer" aria-label="One tab fewer">−</button><output id="game-most">15</output><button id="game-more" aria-label="One tab more">+</button></div></div>
+    <p id="working" role="status"></p>
     <p id="game-about"></p>
     <div class="field" style="max-width:460px"><label for="find">Find an item or group</label><input id="find" autocomplete="off" placeholder="prayer potion"></div>
     <p id="found" role="status"></p>
@@ -85,7 +114,8 @@ button.main,button[aria-pressed=true]{background:var(--gold);border-color:var(--
   </section>
 </main>
 <script type="module">
-import { openData, readList, suggest, groupList, nameKey, MOST_ITEMS } from './grouping.js';
+import { openData, readList, suggest, groupList, nameKey, tune, MOST_ITEMS } from './grouping.js';
+import { unpackGroups } from './whole_game.js';
 
 const EXAMPLE = `Coins
 Air rune x 5000
@@ -163,7 +193,27 @@ Divine charge`;
 const FIRST = 24, PAGE = 200;
 const $ = (id) => document.getElementById(id);
 const KEY = 'bank-sorter';
-let db, result, state = { text: EXAMPLE, most: 15, view: 'natural', gameMost: 15, gameView: 'natural' };
+// [setting, name, what it means, lowest, highest, step]
+const WEIGHTS = [
+  ['same_page', 'Same wiki page', 'Doses and variants of one item'],
+  ['equipment_set', 'Equipment set', 'Pieces of one set'],
+  ['recipe', 'Recipe', 'Made together, or from the same materials'],
+  ['direct_link', 'Direct link', 'One item’s wiki page links to the other’s'],
+  ['category', 'Category', 'In the same wiki categories'],
+  ['template', 'Template', 'The same boxes on their wiki pages'],
+  ['shared_links', 'Shared links', 'Their wiki pages link to the same things'],
+  ['skill', 'Skill', 'Used by the same skill'],
+].map((s) => [...s, 0, 10, 0.5]);
+const TUNINGS = [
+  ['damping', 'Damping', 'Higher means that sharing only common traits counts for less', 0, 2, 0.05],
+  ['max_tag_share', 'Most common trait allowed', 'Traits on more than this share of all items are ignored', 0.01, 1, 0.01],
+  ['min_common_items', 'Always allowed up to', 'Traits on no more than this many items are never ignored', 0, 1000, 10],
+  ['min_weight', 'Weakest match kept', 'Matches scoring below this are dropped', 0, 0.3, 0.005],
+  ['max_neighbours', 'Max neighbours', 'Matches each item keeps. Whole game only', 5, 105, 5],
+];
+const ALL_ZERO = 'Every weight is at 0, so there is nothing to sort by. Raise at least one.';
+const OFF = 105;  // the last step of the max neighbours slider
+let base, db, canSort, defaults, game, result, state = { changes: {}, text: EXAMPLE, most: 15, view: 'natural', gameMost: 15, gameView: 'natural' };
 
 // Text goes in with textContent, never as markup.
 function el(tag, text, props = {}) {
@@ -197,6 +247,7 @@ function panel(name, items, { first = FIRST, hits = new Set() } = {}) {
 }
 
 function run() {
+  if (!canSort) { result = null; $('unknown').replaceChildren(); $('result').replaceChildren(); $('about').textContent = ALL_ZERO; return; }
   const read = readList(db, state.text);
   $('unknown').replaceChildren();
   result = null;
@@ -252,13 +303,14 @@ function drawUnknown(unknown) {
 
 function drawGame() {
   const tabbed = state.gameView === 'tabs';
-  const groups = tabbed ? db.tabs[state.gameMost - 1].map((t, i) => ({ ...t, name: `${i + 1}. ${t.name}` })) : db.natural;
+  const groups = tabbed ? game.tabs[state.gameMost - 1].map((t, i) => ({ ...t, name: `${i + 1}. ${t.name}` })) : game.natural;
   for (const v of ['natural', 'tabs']) $(`game-${v}`).setAttribute('aria-pressed', state.gameView === v);
   $('game-most').textContent = state.gameMost;
   $('game-tabs').textContent = `Tabs (${state.gameMost})`;
   $('game-about').textContent = tabbed
     ? 'Every item is in one tab, and each number of tabs is sorted afresh. Names come from wiki categories, so a few fit loosely.'
     : 'These are the groups that all bankable items fall into by themselves. Names come from wiki categories, so a few fit loosely. Similar groups can share a name with a number.';
+  $('game-natural').textContent = `Natural groups (${game.natural.length})`;
   const typed = nameKey($('find').value);
   const everything = groups.map((g) => ({ g, hits: new Set() }));
   let shown = everything;
@@ -272,20 +324,119 @@ function drawGame() {
   $('groups').replaceChildren(...shown.map(({ g, hits: h }) => {
     if (h.size) return panel(g.name, g.items, { hits: h, first: Math.min(Math.max(h.size, 8), FIRST) });
     // Lead with the examples: the first items by name are often odd ones.
-    const lead = g.examples.map((name) => g.items.find((i) => db.names[i] === name));
-    const rest = new Set(lead);
+    const lead = g.examples, rest = new Set(lead);
     return panel(g.name, [...lead, ...g.items.filter((i) => !rest.has(i))], { first: lead.length });
   }));
 }
 
+/** The settings in use: the saved ones with the changes made here. */
+function settings() {
+  const mix = (part) => Object.fromEntries(Object.entries(defaults[part]).map(([k, v]) => [k, state.changes[k] ?? v]));
+  return { weights: mix('weights'), tuning: mix('tuning') };
+}
+
+function setUpSliders() {
+  const refresh = [];
+  const add = (box, part, [key, name, about, low, high, step]) => {
+    const neighbours = key === 'max_neighbours';
+    const row = el('div'), label = el('label', name, { htmlFor: `set-${key}` }), value = el('output');
+    const slider = el('input', undefined, { type: 'range', id: `set-${key}`, min: low, max: high, step });
+    slider.setAttribute('aria-describedby', `about-${key}`);
+    const read = () => (neighbours && +slider.value === OFF ? 0 : +slider.value);
+    const show = () => {
+      const v = read(), text = neighbours && !v ? 'Off' : String(v);
+      value.textContent = v === defaults[part][key] ? text : `${text} (was ${neighbours && !defaults[part][key] ? 'off' : defaults[part][key]})`;
+      slider.setAttribute('aria-valuetext', text);
+    };
+    slider.oninput = () => {
+      if (read() === defaults[part][key]) delete state.changes[key]; else state.changes[key] = read();
+      show();
+      settingsChanged();
+    };
+    refresh.push(() => { slider.value = (state.changes[key] ?? defaults[part][key]) || (neighbours ? OFF : 0); show(); });
+    label.append(value);
+    row.append(label, slider, el('p', about, { id: `about-${key}`, className: 'soft' }));
+    $(box).append(row);
+  };
+  WEIGHTS.forEach((s) => add('weights', 'weights', s));
+  TUNINGS.forEach((s) => add('tunings', 'tuning', s));
+  const all = () => refresh.forEach((f) => f());
+  all();
+  $('reset').onclick = () => { state.changes = {}; all(); settingsChanged(); };
+  $('copy-settings').onclick = () => {
+    const { weights, tuning } = settings();
+    copy($('copy-settings'), Object.entries({ ...weights, ...tuning }).map(([k, v]) => `${k} = ${v}`).join('\n'));
+  };
+}
+
+let applying;
+function settingsChanged() {
+  save();
+  showChanged();
+  clearTimeout(applying);
+  applying = setTimeout(() => {
+    applySettings();
+    result = null;
+    if (location.hash === '#game') sortWhole(); else run();
+  }, 250);
+}
+function showChanged() {
+  const count = Object.keys(state.changes).length;
+  $('changed').textContent = count ? ` (${count} changed)` : '';
+  $('reset').disabled = !count;
+}
+function applySettings() {
+  // With every weight at 0 nothing is alike, so there is nothing to sort by.
+  const now = settings();
+  canSort = Object.values(now.weights).some((w) => w > 0);
+  db = canSort ? tune(base, now) : base;
+}
+
+/** Sort the whole game with the settings in use, unless that is what is on show. */
+let worker, asked = 0, starting, wanted, onShow;
+function sortWhole() {
+  const now = settings(), key = JSON.stringify(now), say = (text) => { $('working').textContent = text; };
+  if (key === wanted) return;
+  wanted = key;
+  clearTimeout(starting);
+  const id = ++asked;
+  const show = (natural, tabs) => { game = { natural: unpackGroups(natural), tabs: tabs.map(unpackGroups) }; onShow = key; say(''); drawGame(); };
+  if (!canSort) { say(ALL_ZERO); return; }
+  if (key === onShow) { say(''); worker?.terminate(); worker = null; return; }
+  if (key === JSON.stringify(defaults)) { worker?.terminate(); worker = null; show(base.game.natural, base.game.tabs); return; }
+  const failed = (error) => { console.error(error); wanted = null; worker?.terminate(); worker = null; say('The whole game could not be sorted with these settings. The groups below are from before.'); };
+  say('Sorting the whole game with your settings…');
+  starting = setTimeout(() => {
+    try { worker ??= new Worker('./game-worker.js', { type: 'module' }); } catch (error) { failed(error); return; }
+    worker.onerror = (e) => failed(e.message);
+    worker.onmessage = ({ data }) => {
+      if (data.id !== asked) return;
+      if (data.error) failed(data.error);
+      else if (data.tabs) show(data.natural, data.tabs);
+      else say(`Sorting the whole game with your settings… ${Math.floor(data.done * 100)}%. The groups below are from before.`);
+    };
+    worker.postMessage({ id, settings: now });
+  }, 600);
+}
+
+async function copy(button, text) {
+  const label = button.textContent;
+  try { await navigator.clipboard.writeText(text); button.textContent = 'Copied'; }
+  catch { button.textContent = 'Copy failed'; }
+  setTimeout(() => { button.textContent = label; }, 1500);
+}
+
 function route() {
-  const game = location.hash === '#game';
-  $('sort').hidden = game;
-  $('game').hidden = !game;
+  const whole = location.hash === '#game';
+  $('sort').hidden = whole;
+  $('game').hidden = !whole;
   $('go-list').toggleAttribute('aria-current', false);
   $('go-game').toggleAttribute('aria-current', false);
-  $(game ? 'go-game' : 'go-list').setAttribute('aria-current', 'page');
-  if (game && !$('groups').childElementCount) drawGame();
+  $(whole ? 'go-game' : 'go-list').setAttribute('aria-current', 'page');
+  if (whole) {
+    if (!$('groups').childElementCount) drawGame();
+    sortWhole();
+  } else if (!result) run();
 }
 
 function setText(text) { state.text = text; $('items').value = text; save(); run(); }
@@ -309,15 +460,21 @@ async function start(kept) {
   $('items').value = state.text;
   window.claude?.hot?.snapshot?.(() => state);
   try {
-    db = await load();
+    base = await load();
   } catch (error) {
     console.error(error);
     $('status').textContent = 'The item data did not load. Check your connection and reload the page.';
     return;
   }
   $('status').hidden = true;
-  $('game-title').textContent = `All ${db.n.toLocaleString('en')} bankable items`;
-  $('game-natural').textContent = `Natural groups (${db.natural.length})`;
+  defaults = base.settings;
+  setUpSliders();
+  showChanged();
+  applySettings();
+  game = { natural: unpackGroups(base.game.natural), tabs: base.game.tabs.map(unpackGroups) };
+  onShow = JSON.stringify(defaults);
+  $('tuning').hidden = false;
+  $('game-title').textContent = `All ${base.n.toLocaleString('en')} bankable items`;
   $('items').oninput = () => { state.text = $('items').value; save(); };
   $('run').onclick = () => {
     $('about').textContent = 'Sorting…';
@@ -340,7 +497,7 @@ async function start(kept) {
   $('more').onclick = () => most(1);
   for (const v of ['natural', 'tabs']) $(`show-${v}`).onclick = () => { state.view = v; save(); draw(); };
   const gameMost = (by) => {
-    state.gameMost = Math.min(db.tabs.length, Math.max(1, state.gameMost + by));
+    state.gameMost = Math.min(game.tabs.length, Math.max(1, state.gameMost + by));
     state.gameView = 'tabs';
     save();
     drawGame();
@@ -355,13 +512,11 @@ async function start(kept) {
       $('picks').replaceChildren();
       $('add').focus();
     } })));
-  $('copy').onclick = async () => {
+  $('copy').onclick = () => {
     if (!result) return;
     const groups = state.view === 'tabs' ? result.tabs : result.natural;
     const text = groups.map((g, i) => `${i + 1}. ${g.name}\n${g.items.map((x) => db.names[x]).join('\n')}`).join('\n\n');
-    try { await navigator.clipboard.writeText(text); $('copy').textContent = 'Copied'; }
-    catch { $('copy').textContent = 'Copy failed'; }
-    setTimeout(() => { $('copy').textContent = 'Copy'; }, 1500);
+    copy($('copy'), text);
   };
   let wait;
   $('find').oninput = () => { clearTimeout(wait); wait = setTimeout(drawGame, 200); };

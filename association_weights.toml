@@ -1,6 +1,6 @@
 # How strongly each signal ties two items together. Edit and re-run; no code changes needed.
 #
-# EVERY NUMBER IN THIS FILE IS A GUESS. None has been tuned against a real bank
+# Numbers marked "guess" are guesses. None has been tuned against a real bank
 # or real wiki data. Only the ratios between the weights matter: they are
 # divided by their total, so an edge weight is always between 0 and 1.
 # Set a weight to 0 to switch that signal off.
@@ -8,12 +8,12 @@
 [weights]
 same_page     = 5.0  # guess: doses and variants that share one wiki page
 equipment_set = 5.0  # guess: pieces of one set belong together
-recipe        = 4.0  # guess: made together, or made from the same materials
+recipe        = 2.0  # chosen by Isaiah: made together, or made from the same materials
 direct_link   = 2.0  # guess: one item's page links to the other's
-category      = 2.0  # guess: shared wiki categories
+category      = 3.0  # chosen by Isaiah: shared wiki categories
 template      = 1.0  # guess: shared infoboxes and navigation boxes
 shared_links  = 1.0  # guess: pages that link to the same things
-skill         = 1.0  # guess: used by the same skill; broad, so weak
+skill         = 5.0  # chosen by Isaiah: used by the same skill; broad, but puts a skill's items together
 
 [tuning]
 # Rare tags always count for more than common ones. Damping sets how hard it is
@@ -25,6 +25,7 @@ max_tag_share = 0.25     # guess
 min_common_items = 50    # guess
 # Matches scoring below this are dropped.
 min_weight = 0.01        # guess
-# Each item keeps this many of its best matches. A popular item can end up with
-# more, because an edge stays if either end picked it.
-max_neighbours = 25      # guess
+# The most matches each item keeps, or 0 to keep them all. A popular item can end
+# up with more, because an edge stays if either end picked it. Only for sorting the
+# whole game; a pasted list has its own numbers in web/grouping.js.
+max_neighbours = 0       # chosen by Isaiah: off

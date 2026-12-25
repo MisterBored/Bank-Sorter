@@ -1,11 +1,11 @@
 """Tests for the item grouping page. The JavaScript runs in Node; skipped without it."""
+import dataclasses
 import json
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
-import networkx as nx
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -30,7 +30,8 @@ WIKI = {
 ITEMS = [{"id": 1, "name": "Shark", "wiki_page": "Shark (museum)"}] + [
     {"id": 100 + i, "name": n, "wiki_page": n} for i, n in enumerate(WIKI)]
 CALL = """
-const { openData, ...tools } = await import(process.argv[1]);
+const { openData, ...rest } = await import(process.argv[1]);
+const tools = { ...rest, ...await import(process.argv[1].replace('grouping', 'whole_game')) };
 let input = '';
 for await (const part of process.stdin) input += part;
 const { data, code } = JSON.parse(input);
@@ -47,7 +48,7 @@ def scorer():
 
 @pytest.fixture(scope="module")
 def js(scorer):
-    data = build_data.build(WIKI, ITEMS, scorer.item_graph(), association.load_config())
+    data = build_data.build(WIKI, ITEMS, association.load_config())
 
     def call(code):
         done = subprocess.run(
@@ -151,21 +152,57 @@ def test_a_cut_plugin_list_does_not_add_a_wrong_item(js):
     assert len(out["items"]) == 1 and out["unknown"] == ["the rest of a list that was cut short"]
 
 
-def test_the_whole_game_is_sorted_into_each_number_of_tabs(js):
-    tabs = js("db.tabs")
-    assert len(tabs) == 15
-    for count, split in enumerate(tabs, 1):
+GAME = """(settings => {
+  const run = tools.sortGame(tools.tune(db, settings));
+  for (;;) { const next = run.next(); if (next.done) return next.value; }
+})(%s)"""
+
+
+def with_settings(weights=None, **tuning):
+    config = dataclasses.asdict(association.load_config())
+    saved = config.pop("weights")
+    return {"weights": {**saved, **(weights or {})}, "tuning": {**config, **tuning}}
+
+
+@pytest.mark.parametrize("neighbours", [0, 3])
+def test_the_whole_game_is_sorted_into_each_number_of_tabs(js, neighbours):
+    game = js(GAME % json.dumps(with_settings(max_neighbours=neighbours)))
+    assert len(game["tabs"]) == 15
+    names = [i["name"] for i in ITEMS]
+    for count, split in enumerate(game["tabs"], 1):
         # The made-up items have about four themes, so high counts give fewer tabs.
         assert len(split) == count if count <= len(THEMES) else len(split) <= count
         assert sorted(i for t in split for i in t["items"]) == list(range(len(ITEMS)))
-        assert all(t["name"] and t["examples"] for t in split)
-    names = [i["name"] for i in ITEMS]
-    four = [{names[i] for i in t["items"]} for t in tabs[3]]
-    assert all(any(set(theme) <= t for t in four) for theme in THEMES.values())
+        assert all(t["name"] and set(t["examples"]) <= set(t["items"]) for t in split)
+    for split in (game["tabs"][3], game["natural"]):
+        assert all(any(set(theme) <= {names[i] for i in t["items"]} for t in split) for theme in THEMES.values())
 
 
-def test_items_settle_in_the_group_they_are_tied_to():
-    graph = nx.Graph()
-    graph.add_weighted_edges_from([*((a, b, 1) for g in ("abc", "xyz") for a in g for b in g if a < b), ("c", "x", 0.1)])
-    settled = build_data._settle(graph, [{"a", "b"}, {"c", "x", "y", "z"}])
-    assert settled == [set("abc"), set("xyz")]
+def test_the_whole_game_uses_the_same_links_as_python(js):
+    for neighbours in (0, 3):
+        config = dataclasses.replace(association.load_config(), max_neighbours=neighbours)
+        graph = association.build_item_graph(WIKI, ITEMS, config)
+        assert js(GAME % json.dumps(with_settings(max_neighbours=neighbours)))["links"] == graph.number_of_edges()
+
+
+def test_changed_settings_match_python(js):
+    changed = with_settings({"skill": 0.0, "category": 9.0}, damping=0.6, min_common_items=2, max_tag_share=0.2)
+    config = association.Config(weights=changed["weights"], **changed["tuning"])
+    theirs = association.ItemScorer(WIKI, ITEMS, config)._scores(list(range(len(ITEMS))))
+    ours = js(f"tools.scoreList(tools.tune(db, {json.dumps(changed)}), [...Array({len(ITEMS)}).keys()]).map(r => [...r])")
+    for i, row in enumerate(theirs):
+        row[i] = 0
+        assert ours[i] == pytest.approx(row.tolist(), abs=1e-5)
+
+
+def test_groups_survive_packing(js):
+    groups = [{"name": "A", "examples": [2], "items": [0, 2]}, {"name": "B", "examples": [3], "items": [3]}]
+    assert js(f"tools.unpackGroups(tools.packGroups(5, {json.dumps(groups)}))") == groups
+
+
+def test_blocks_are_arranged_with_their_closest():
+    script = "import(process.argv[1]).then(t => console.log(JSON.stringify(t.arrange([0,5,0,1, 5,0,0,0, 0,0,0,5, 1,0,5,0], 4, 2))))"
+    done = subprocess.run(["node", "-e", script, (ROOT / "web" / "whole_game.js").as_uri()],
+                          capture_output=True, text=True, timeout=30, check=True)
+    a, b, c, d = json.loads(done.stdout)
+    assert a == b != c == d

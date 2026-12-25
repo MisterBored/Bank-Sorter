@@ -4,7 +4,7 @@
 /** Scoring every pair takes memory, so a phone needs a limit. A full bank is well below it. */
 export const MOST_ITEMS = 4000;
 
-/** Undo the packing of web/build_data.py and index the item names. */
+/** Undo the packing of web/build_data.py, index the item names and apply the saved settings. */
 export function openData(data) {
   const n = data.names.length;
   const unpack = (row, from) => {
@@ -13,14 +13,10 @@ export function openData(data) {
   };
   const rarity = (count) => Math.log(n / Math.max(count, 1)) / Math.log(n);
 
-  const signals = Object.entries(data.signals).map(([name, { of, rows, count, share }]) => {
-    const value = count.map(rarity);
-    const tags = rows.map((r) => unpack(r, 1));
-    // A tag that no other item has can't match, but it still makes an item more distinct.
-    const norm = rows.map((r, i) =>
-      Math.sqrt(tags[i].reduce((sum, t) => sum + value[t] ** 2, r[0]) + data.damping));
-    return { name, of, tags, value, norm, share };
-  });
+  // `alone` is how many tags no other item has. They can't match, but make an item more distinct.
+  const raw = Object.entries(data.signals).map(([name, { of, rows, count }]) => ({
+    name, of, count, value: count.map(rarity), alone: rows.map((r) => r[0]), tags: rows.map((r) => unpack(r, 1)),
+  }));
 
   const linkRows = data.links.rows.map((r) => unpack(r, 0));
   const linkedBy = new Uint32Array(n);
@@ -38,18 +34,29 @@ export function openData(data) {
     if (!bySpelling.has(spelling(key))) bySpelling.set(spelling(key), i);
     for (const w of new Set(key.split(' '))) words.has(w) ? words.get(w).push(i) : words.set(w, [i]);
   }
-  // One entry per number of tabs; each item's letter says which tab it is in.
-  const tabs = data.tabs.map(({ names, examples, of }) => {
-    const groups = names.map((name, g) => ({ name, examples: examples[g], items: [] }));
-    for (let i = 0; i < n; i++) groups[of.charCodeAt(i) - 97].items.push(i);
-    return groups;
-  });
-  const labels = signals.find((s) => s.name === 'category');
-  return {
-    n, names: data.names, ids: data.ids, natural: data.natural, tabs, byName, byId, bySpelling, words, signals,
-    minWeight: data.minWeight,
-    links: { of: data.links.of, rows: linkRows, value: Array.from(linkedBy, rarity), share: data.links.share },
+  const labels = raw.find((s) => s.name === 'category');
+  return tune({
+    n, names: data.names, ids: data.ids, byName, byId, bySpelling, words, raw,
+    settings: data.settings, game: data.game,
+    links: { of: data.links.of, rows: linkRows, value: Array.from(linkedBy, rarity) },
     labelsOf: (i) => (labels ? labels.tags[labels.of[i]].map((t) => data.labels[t]).filter(Boolean) : []),
+  }, data.settings);
+}
+
+/** The same data with other settings: { weights, tuning }, as in association_weights.toml. */
+export function tune(db, { weights, tuning }) {
+  const total = Object.values(weights).reduce((a, b) => a + b, 0);
+  if (!total) throw new RangeError('at least one weight must be above 0');
+  const limit = Math.max(tuning.max_tag_share * db.n, tuning.min_common_items);
+  const signals = db.raw.filter(({ name }) => weights[name]).map(({ name, of, count, value, alone, tags }) => {
+    const kept = tags.map((row) => row.filter((t) => count[t] <= limit));
+    const norm = kept.map((row, r) =>
+      Math.sqrt(row.reduce((sum, t) => sum + value[t] ** 2, alone[r]) + tuning.damping) || 1);
+    return { name, of, tags: kept, value, norm, share: weights[name] / total };
+  });
+  return {
+    ...db, signals, minWeight: tuning.min_weight, mostMatches: tuning.max_neighbours,
+    links: { ...db.links, share: weights.direct_link / total },
   };
 }
 
@@ -198,7 +205,7 @@ function strongest(scores, minWeight, keep = 8, power = 3) {
   const links = scores.map(() => new Map());
   scores.forEach((row, x) => {
     const near = [];
-    row.forEach((v, y) => { if (v >= minWeight) near.push(y); });
+    row.forEach((v, y) => { if (v > 0 && v >= minWeight) near.push(y); });
     near.sort((a, b) => row[b] - row[a] || a - b);
     for (const y of near.slice(0, keep)) { links[x].set(y, row[y] ** power); links[y].set(x, row[y] ** power); }
   });
@@ -336,11 +343,14 @@ export function settle(links, owner, resolution) {
   }
 }
 
-/** Name groups after wiki categories that are common inside and rare outside, else a shared word. */
-function nameGroups(db, groups) {
-  const wordsOf = (i) => new Set((db.names[i].toLowerCase().match(/[a-z]{3,}/g) ?? [])
+export function wordsOf(db, i) {
+  return new Set((db.names[i].toLowerCase().match(/[a-z]{3,}/g) ?? [])
     .filter((w) => !['the', 'and', 'for', 'from', 'with'].includes(w)).map((w) => w[0].toUpperCase() + w.slice(1)));
-  const kinds = [(i) => new Set(db.labelsOf(i)), wordsOf];
+}
+
+/** Name groups after wiki categories that are common inside and rare outside, else a shared word. */
+export function nameGroups(db, groups) {
+  const kinds = [(i) => new Set(db.labelsOf(i)), (i) => wordsOf(db, i)];
   const count = (items, kind) => {
     const c = new Map();
     for (const i of items) for (const l of kind(i)) c.set(l, (c.get(l) ?? 0) + 1);
