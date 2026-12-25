@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Bank sorter</title>
-<meta name="claude:search" content="A RuneScape 3 bank sorter. Paste a list of items to see the natural groups they form and sort them into any number of bank tabs from 1 to 15, then copy the result. A second view shows every bankable item in the game in natural groups or sorted into 1 to 15 tabs, with a search. Sliders change how much each kind of similarity counts. Looks like the in-game bank window: brown stone, yellow text. Also called a bank tab organiser or item grouping tool.">
+<meta name="claude:search" content="A RuneScape 3 bank sorter. Paste a list of items to see the natural groups they form and sort them into any number of bank tabs from 1 to 15, then copy the result. A second view shows every bankable item in the game in natural groups or sorted into 1 to 15 tabs, with a search. Sliders change how much each kind of similarity counts, and a graph shows the links and what they are made of. Looks like the in-game bank window: brown stone, yellow text. Also called a bank tab organiser or item grouping tool.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@600&family=Nunito+Sans:wght@400;700&display=swap">
 <style>
@@ -57,6 +57,29 @@ button.main,button[aria-pressed=true]{background:var(--gold);border-color:var(--
 #tuning summary{position:sticky;top:0;background:var(--panel);z-index:1}
 /* Stay in sight beside or above the groups, to see them change. */
 #tuning[open]{padding-bottom:14px;position:sticky;top:0;z-index:2;max-height:46vh;overflow-y:auto}
+#stage{display:grid;gap:14px;margin-top:12px}
+@media(min-width:900px){#stage{grid-template-columns:minmax(0,1fr) 320px;align-items:start}}
+.canvas{position:relative}
+canvas{display:block;width:100%;height:58vh;min-height:320px;background:var(--slot);border:2px solid var(--edge);border-radius:8px;touch-action:none;cursor:grab}
+.canvas div{position:absolute;right:10px;bottom:10px;display:flex;gap:6px}
+#why{background:var(--panel);border:2px solid var(--edge);border-radius:8px;padding:12px}
+#why:empty,#graph-picks:empty{display:none}
+#why h4{margin:14px 0 4px;font-size:16px}
+#why>button{margin-top:10px}
+.mix{display:flex;gap:2px;height:12px;margin:6px 0}
+.mix span{flex:1 1 0;min-width:2px;border-radius:2px}
+.parts{list-style:none;margin:6px 0;padding:0}
+.parts li{display:flex;align-items:center;gap:8px;min-height:28px;font-size:15px}
+.parts i{flex:none;width:12px;height:12px;border-radius:3px}
+.parts span,.parts .link{flex:1;text-align:start}
+.parts b{white-space:nowrap;font-size:14px}
+.link{background:none;border:0;padding:4px 0;color:var(--gold);text-decoration:underline;font-weight:400}
+.near details{border-top:1px solid var(--edge)}
+.near summary{padding:8px 0;cursor:pointer;list-style:none}
+.near summary::-webkit-details-marker{display:none}
+.near small{color:var(--soft);font-size:13px}
+.near details[open]{padding-bottom:12px}
+.pair{display:flex;justify-content:space-between;gap:8px}
 /* On a phone, fit as many groups as possible under the sliders. */
 @media(max-width:619px){
 #tuning[open]{max-height:38vh}
@@ -83,13 +106,13 @@ main:has(#tuning[open]) #sort{grid-template-columns:270px minmax(0,1fr)}
 .sliders output{color:var(--gold)}
 .sliders p{font-size:14px;line-height:1.35;margin:0}
 input[type=range]{padding:0;border:0;background:none;accent-color:var(--gold);cursor:pointer;display:block}
-#working{color:var(--gold);font-weight:700}
+#working,.working{color:var(--gold);font-weight:700}
 </style>
 </head>
 <body>
 <header><div>
   <h1>Bank sorter</h1>
-  <nav aria-label="Views"><a href="#list" id="go-list">Your list</a><a href="#game" id="go-game">Whole game</a></nav>
+  <nav aria-label="Views"><a href="#list" id="go-list">Your list</a><a href="#game" id="go-game">Whole game</a><a href="#graph" id="go-graph">Graph</a></nav>
 </div></header>
 <main>
   <p id="status" role="status">Loading the item data…</p>
@@ -130,10 +153,24 @@ input[type=range]{padding:0;border:0;background:none;accent-color:var(--gold);cu
     <p id="found" role="status"></p>
     <div class="panels" id="groups"></div>
   </section>
+  <section id="graph" hidden>
+    <div class="row" style="margin-top:0"><button id="graph-list">Your list</button><button id="graph-game">Whole game</button><button id="graph-back" hidden>Back to all groups</button></div>
+    <div class="row"><button id="graph-natural">Natural groups</button><button id="graph-tabs">Tabs</button>
+      <div class="most" role="group" aria-label="Number of tabs"><button id="graph-fewer" aria-label="One tab fewer">−</button><output id="graph-most">15</output><button id="graph-more" aria-label="One tab more">+</button></div></div>
+    <p id="graph-working" class="working" role="status"></p>
+    <p id="graph-about"></p>
+    <div style="max-width:460px"><label for="graph-find">Find an item</label><input id="graph-find" autocomplete="off" placeholder="coal"><div class="row" id="graph-picks"></div></div>
+    <div id="stage">
+      <div class="canvas"><canvas id="canvas" role="img" aria-label="Graph of linked items. Use the search above to pick an item and read its links."></canvas>
+        <div><button id="zoom-out" aria-label="Zoom out">−</button><button id="zoom-in" aria-label="Zoom in">+</button><button id="zoom-fit">Fit</button></div></div>
+      <div id="why" aria-live="polite"></div>
+    </div>
+  </section>
 </main>
 <script type="module">
 import { openData, readList, suggest, groupList, nameKey, tune, MOST_ITEMS } from './grouping.js';
 import { unpackGroups } from './whole_game.js';
+import { setUpGraph } from './graph-view.js';
 
 const EXAMPLE = `Coins
 Air rune x 5000
@@ -231,7 +268,7 @@ const TUNINGS = [
 ];
 const ALL_ZERO = 'Every weight is at 0, so there is nothing to sort by. Raise at least one.';
 const OFF = 105;  // the last step of the max neighbours slider
-let base, db, canSort, defaults, game, result, state = { changes: {}, text: EXAMPLE, most: 15, view: 'natural', gameMost: 15, gameView: 'natural' };
+let base, db, canSort, defaults, game, result, state = { changes: {}, text: EXAMPLE, most: 15, view: 'natural', gameMost: 15, gameView: 'natural', graph: 'list' };
 
 // Text goes in with textContent, never as markup.
 function el(tag, text, props = {}) {
@@ -305,13 +342,14 @@ function drawPanels(box, view, groups, options = () => ({})) {
 }
 
 function run() {
-  if (!canSort) { result = null; $('unknown').replaceChildren(); drawPanels('result', 'none', []); $('about').textContent = ALL_ZERO; return; }
+  if (!canSort) { result = null; $('unknown').replaceChildren(); drawPanels('result', 'none', []); $('about').textContent = ALL_ZERO; drawGraph(); return; }
   const read = readList(db, state.text);
   $('unknown').replaceChildren();
   result = null;
   if (read.items.length > MOST_ITEMS) {
     drawPanels('result', 'none', []);
     $('about').textContent = `That is ${read.items.length.toLocaleString('en')} items. The most this page can sort at once is ${MOST_ITEMS.toLocaleString('en')}.`;
+    drawGraph();
     return;
   }
   result = { ...groupList(db, read.items, state.most), read };
@@ -335,6 +373,7 @@ function draw() {
       ? `${count} ${count === 1 ? 'item forms' : 'items form'} ${natural.length} natural ${natural.length === 1 ? 'group' : 'groups'}.`
       : `${count} ${count === 1 ? 'item' : 'items'} sorted into ${tabs.length} ${tabs.length === 1 ? 'tab' : 'tabs'}.`) + again;
   drawPanels('result', `list-${state.view}`, state.view === 'natural' ? natural : numbered(tabs));
+  drawGraph();
 }
 
 function drawUnknown(unknown) {
@@ -437,7 +476,7 @@ function settingsChanged() {
   applying = setTimeout(() => {
     applySettings();
     result = null;
-    if (location.hash === '#game') sortWhole(); else run();
+    if (wholeOnShow()) sortWhole(); else run();
   }, 250);
 }
 function showChanged() {
@@ -455,12 +494,12 @@ function applySettings() {
 /** Sort the whole game with the settings in use, unless that is what is on show. */
 let worker, asked = 0, starting, wanted, onShow;
 function sortWhole() {
-  const now = settings(), key = JSON.stringify(now), say = (text) => { $('working').textContent = text; };
+  const now = settings(), key = JSON.stringify(now), say = (text) => { $('working').textContent = $('graph-working').textContent = text; if (state.graph !== 'game') $('graph-working').textContent = ''; };
   if (key === wanted) return;
   wanted = key;
   clearTimeout(starting);
   const id = ++asked;
-  const show = (natural, tabs) => { game = { natural: unpackGroups(natural), tabs: tabs.map(unpackGroups) }; onShow = key; say(''); drawGame(); };
+  const show = (natural, tabs) => { game = { natural: unpackGroups(natural), tabs: tabs.map(unpackGroups) }; onShow = key; say(''); drawGame(); drawGraph(); };
   if (!canSort) { say(ALL_ZERO); return; }
   if (key === onShow) { say(''); worker?.terminate(); worker = null; return; }
   if (key === JSON.stringify(defaults)) { worker?.terminate(); worker = null; show(base.game.natural, base.game.tabs); return; }
@@ -486,17 +525,36 @@ async function copy(button, text) {
   setTimeout(() => { button.textContent = label; }, 1500);
 }
 
+const VIEWS = { '#list': ['sort', 'go-list'], '#game': ['game', 'go-game'], '#graph': ['graph', 'go-graph'] };
+const wholeOnShow = () => location.hash === '#game' || (location.hash === '#graph' && state.graph === 'game');
+
 function route() {
-  const whole = location.hash === '#game';
-  $('sort').hidden = whole;
-  $('game').hidden = !whole;
-  $('go-list').toggleAttribute('aria-current', false);
-  $('go-game').toggleAttribute('aria-current', false);
-  $(whole ? 'go-game' : 'go-list').setAttribute('aria-current', 'page');
-  if (whole) {
+  const [shown] = VIEWS[location.hash] ?? VIEWS['#list'];
+  for (const [section, link] of Object.values(VIEWS)) {
+    $(section).hidden = section !== shown;
+    if (section === shown) $(link).setAttribute('aria-current', 'page'); else $(link).removeAttribute('aria-current');
+  }
+  if (wholeOnShow()) {
     if (!$('groups').childElementCount) drawGame();
     sortWhole();
-  } else if (!result) run();
+    drawGraph();
+  } else if (!result) run(); else drawGraph();
+}
+
+let graph;
+/** Draw the Graph tab, if it is on show, with the groups that the other tabs show. */
+function drawGraph() {
+  if (!graph || location.hash !== '#graph') return;
+  const whole = state.graph === 'game', view = whole ? state.gameView : state.view;
+  for (const v of ['natural', 'tabs']) $(`graph-${v}`).setAttribute('aria-pressed', view === v);
+  $('graph-most').textContent = whole ? state.gameMost : state.most;
+  $('graph-working').textContent = whole ? $('working').textContent : '';
+  graph.update();
+}
+function graphSource() {
+  if (state.graph === 'game') return canSort ? { db, groups: state.gameView === 'natural' ? game.natural : numbered(game.tabs[state.gameMost - 1]) } : null;
+  if (!result?.read.items.length) return null;
+  return { db, groups: state.view === 'natural' ? result.natural : numbered(result.tabs), items: result.read.items };
 }
 
 function setText(text) { state.text = text; $('items').value = text; save(); run(); }
@@ -550,7 +608,7 @@ async function start(kept) {
     state.most = Math.min(15, Math.max(1, state.most + by));
     state.view = 'tabs';
     save();
-    $('most').textContent = state.most;
+    $('most').textContent = $('graph-most').textContent = state.most;
     $('about').textContent = 'Sorting…';
     // A big bank takes a moment, so wait for the last of several quick taps.
     clearTimeout(sorting);
@@ -564,10 +622,21 @@ async function start(kept) {
     state.gameView = 'tabs';
     save();
     drawGame();
+    drawGraph();
   };
   $('game-fewer').onclick = () => gameMost(-1);
   $('game-more').onclick = () => gameMost(1);
   for (const v of ['natural', 'tabs']) $(`game-${v}`).onclick = () => { state.gameView = v; save(); drawGame(); };
+  graph = setUpGraph({ $, el, state, save, source: graphSource });
+  $('graph').addEventListener('source', route);
+  const inGame = () => state.graph === 'game';
+  $('graph-fewer').onclick = () => (inGame() ? gameMost : most)(-1);
+  $('graph-more').onclick = () => (inGame() ? gameMost : most)(1);
+  for (const v of ['natural', 'tabs']) $(`graph-${v}`).onclick = () => {
+    state[inGame() ? 'gameView' : 'view'] = v;
+    save();
+    if (inGame()) { drawGame(); drawGraph(); } else draw();
+  };
   $('add').oninput = () => $('picks').replaceChildren(...suggest(db, $('add').value).map((i) =>
     el('button', db.names[i], { onclick: () => {
       setText(`${state.text.trimEnd()}\n${db.names[i]}`.trimStart());

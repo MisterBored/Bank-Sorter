@@ -196,7 +196,8 @@ def test_changed_settings_match_python(js):
 
 
 def test_groups_survive_packing(js):
-    groups = [{"name": "A", "examples": [2], "items": [0, 2]}, {"name": "B", "examples": [3], "items": [3]}]
+    groups = [{"name": "A", "examples": [2], "ties": [4], "items": [0, 2]},
+              {"name": "B", "examples": [3], "ties": [0.5, 1], "items": [3]}]
     assert js(f"tools.unpackGroups(tools.packGroups(5, {json.dumps(groups)}))") == groups
 
 
@@ -206,3 +207,30 @@ def test_blocks_are_arranged_with_their_closest():
                           capture_output=True, text=True, timeout=30, check=True)
     a, b, c, d = json.loads(done.stdout)
     assert a == b != c == d
+
+
+def test_a_score_is_explained_by_the_same_signals_as_python(js, scorer):
+    pairs = [(a, b) for a in range(len(ITEMS)) for b in range(a)]
+    ours = js(f"{json.dumps(pairs)}.map(([a, b]) => tools.explain(db, a, b))")
+    for (a, b), parts in zip(pairs, ours):
+        theirs = scorer.explain(scorer.items.nodes[a], scorer.items.nodes[b])
+        assert parts == pytest.approx(theirs, abs=1e-5)
+
+
+def test_matches_in_the_whole_game_are_the_highest_scores(js, scorer):
+    row = scorer._scores([5])[0].tolist()
+    row[5] = 0
+    ours = js("tools.matchesOf(db, 5, 3)")
+    assert [v for _, v in ours] == pytest.approx(sorted(row, reverse=True)[:3], abs=1e-5)
+    assert all(row[j] == pytest.approx(v, abs=1e-5) for j, v in ours)
+
+
+def test_ties_between_groups_add_up_to_all_links(js):
+    settings = with_settings(max_neighbours=0)
+    game = js(GAME % json.dumps(settings))
+    scores = js(f"tools.scoreList(db, [...Array({len(ITEMS)}).keys()]).map(r => [...r])")
+    total = sum(v for row in scores for v in row if v >= settings["tuning"]["min_weight"])
+    for split in game["tabs"][:4]:
+        ties = [g["ties"] for g in split]
+        assert [len(t) for t in ties] == list(range(1, len(ties) + 1))
+        assert sum(t[-1] + 2 * sum(t[:-1]) for t in ties) == pytest.approx(total, rel=0.02)

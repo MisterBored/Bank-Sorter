@@ -195,13 +195,27 @@ export function scoreList(db, items) {
   return rows;
 }
 
+/** What the score of two items is made of: { signal: part of the score }, for the signals they share. */
+export function explain(db, a, b) {
+  const parts = {};
+  for (const { name, of, tags, value, norm, share } of db.signals) {
+    const other = new Set(tags[of[b]]);
+    const sum = tags[of[a]].reduce((s, t) => s + (other.has(t) ? value[t] ** 2 : 0), 0);
+    if (sum) parts[name] = share * sum / (norm[of[a]] * norm[of[b]]);
+  }
+  const links = (x, y) => (db.links.rows[db.links.of[x]].includes(y) ? db.links.value[y] / 2 : 0);
+  const linked = db.links.share * (links(a, b) + links(b, a));
+  if (linked) parts.direct_link = linked;
+  return parts;
+}
+
 /**
  * Keep each item's best matches. The full graph keeps 25, but on a list of a few
  * hundred items that links nearly everything and only a handful of broad groups
  * come out. Fewer matches, with strong ones counting for more, bring out the
  * groups a player would recognise. Both numbers were picked by eye on sample banks.
  */
-function strongest(scores, minWeight, keep = 8, power = 3) {
+export function strongest(scores, minWeight, keep = 8, power = 3) {
   const links = scores.map(() => new Map());
   scores.forEach((row, x) => {
     const near = [];

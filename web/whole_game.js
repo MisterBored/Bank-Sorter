@@ -47,6 +47,14 @@ function scorer(db) {
   };
 }
 
+/** An item's best matches in the whole game: [[item, score]], best first. */
+export function matchesOf(db, item, count = 8) {
+  if (!rows.has(db)) rows.set(db, scorer(db));
+  const row = rows.get(db)(item);
+  return highest(row, count, db.minWeight).map((j) => [j, row[j]]).sort((a, b) => b[1] - a[1] || a[0] - b[0]);
+}
+const rows = new WeakMap();  // setting up takes a moment, so once for each change of settings
+
 /** Lists the scores of at least `least` in `others` (places) and `w` (scores). Returns how many. */
 function linksOf(row, least, others, w) {
   let found = 0;
@@ -169,7 +177,8 @@ function placeByName(db, blocks, loose, tab, count) {
  * Sorts all items of a tuned db (see `tune`). A generator, so that it can be run in
  * slices: it yields how much is done, from 0 to 1, and returns
  * { natural, tabs, links }: the natural groups, the tabs for each number from 1 to 15
- * (each a list of {name, examples, items}), and the number of links used.
+ * (each a list of {name, examples, ties, items}), and the number of links used. `ties`
+ * holds the total score of the links to each group before it in the list, then to itself.
  */
 export function* sortGame(db) {
   const { n, minWeight, mostMatches } = db;
@@ -234,7 +243,7 @@ export function* sortGame(db) {
     const owner = Uint32Array.from(inBlock, (b) => tab[b]);
     const load = new Float64Array(groups), members = new Uint32Array(groups);
     owner.forEach((g, i) => { load[g] += degree[i]; members[g]++; });
-    return { owner, load, members, to: new Float64Array(groups), own: new Float64Array(n), moves: 0 };
+    return { owner, load, members, to: new Float64Array(groups), own: new Float64Array(n), between: new Float64Array(groups ** 2), moves: 0 };
   });
   const settle = (i, others, w, found) => {
     for (const p of parts) {
@@ -253,11 +262,12 @@ export function* sortGame(db) {
         if (best !== old) { owner[i] = best; members[old]--; members[best]++; p.moves++; }
       }
       p.own[i] = to[best];
+      for (let g = 0; g < to.length; g++) p.between[best * to.length + g] += to[g];
     }
   };
   if (kept) {
     for (let sweep = 0; sweep < 20; sweep++) {
-      parts.forEach((p) => { p.moves = 0; });
+      parts.forEach((p) => { p.moves = 0; p.between.fill(0); });
       kept.forEach(([o, v], i) => settle(i, o, v, o.length));
       if (parts.every((p) => !p.moves)) break;
       yield 1;
@@ -270,18 +280,20 @@ export function* sortGame(db) {
     }
   }
 
-  const finish = ({ owner, own, members }, smallest) => {
-    const groups = Array.from(members, () => []);
+  const finish = ({ owner, own, members, between }, smallest) => {
+    const groups = Array.from(members, () => []), size = members.length;
     owner.forEach((g, i) => groups[g].push(i));
     const sorted = groups.filter((g) => g.length >= smallest).sort((a, b) => b.length - a.length || a[0] - b[0]);
-    const names = nameGroups(db, sorted);
+    const names = nameGroups(db, sorted), place = sorted.map((g) => groups.indexOf(g));
     return sorted.map((items, g) => {
       // Up to 8 different names, starting with the items most tied to the rest.
       const ranked = [...items].sort((a, b) => own[b] - own[a] || a - b), examples = new Map();
       for (let i = 0; i < ranked.length && examples.size < 8; i += Math.max(1, Math.floor(ranked.length / 24))) {
         if (!examples.has(db.names[ranked[i]])) examples.set(db.names[ranked[i]], ranked[i]);
       }
-      return { name: names[g], examples: [...examples.values()], items };
+      const ties = place.slice(0, g + 1).map((h) =>
+        Number(((between[place[g] * size + h] + between[h * size + place[g]]) / 2).toPrecision(3)));
+      return { name: names[g], examples: [...examples.values()], ties, items };
     });
   };
   const [natural, ...tabs] = parts.map((p, i) => finish(p, i ? 1 : SMALLEST));
@@ -292,12 +304,12 @@ export function* sortGame(db) {
 export function packGroups(n, groups) {
   const of = Array(n).fill('-');
   groups.forEach((g, x) => g.items.forEach((i) => { of[i] = String.fromCharCode(LETTER + x); }));
-  return { names: groups.map((g) => g.name), examples: groups.map((g) => g.examples), of: of.join('') };
+  return { names: groups.map((g) => g.name), examples: groups.map((g) => g.examples), ties: groups.map((g) => g.ties), of: of.join('') };
 }
 const LETTER = 0x100;  // from here on no letter needs escaping in JSON
 
-export function unpackGroups({ names, examples, of }) {
-  const groups = names.map((name, g) => ({ name, examples: examples[g], items: [] }));
+export function unpackGroups({ names, examples, ties, of }) {
+  const groups = names.map((name, g) => ({ name, examples: examples[g], ties: ties[g], items: [] }));
   for (let i = 0; i < of.length; i++) if (of[i] !== '-') groups[of.charCodeAt(i) - LETTER].items.push(i);
   return groups;
 }
