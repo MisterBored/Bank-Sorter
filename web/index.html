@@ -80,6 +80,25 @@ canvas{display:block;width:100%;height:58vh;min-height:320px;background:var(--sl
 .near small{color:var(--soft);font-size:13px}
 .near details[open]{padding-bottom:12px}
 .pair{display:flex;justify-content:space-between;gap:8px}
+#corrections{background:var(--panel);border:2px solid var(--edge);border-radius:8px;padding:12px;margin-top:12px}
+#corrections summary{padding:8px 0;cursor:pointer}
+#corrections ul{margin:6px 0;padding:0 0 0 20px}
+#corrections details ul{list-style:none;padding:0}
+#corrections details li{display:flex;gap:8px;align-items:center;margin:4px 0}
+#corrections details li span:nth-child(2){flex:1}
+.yes{color:#7fd88a;font-weight:700}.no{color:#ff9b8c;font-weight:700}
+.answer{border-top:1px solid var(--edge);margin-top:14px;padding-top:12px}
+.answer table{border-collapse:collapse;width:100%;max-width:420px;margin-top:8px}
+.answer th,.answer td{text-align:end;padding:4px 8px;border-bottom:1px solid var(--edge)}
+.answer th:first-child,.answer td:first-child{text-align:start;padding-left:0}
+.answer tr:not(.soft) td:last-child{color:var(--gold);font-weight:700}
+.panel li:has(button){padding:0}
+.panel li button{all:unset;box-sizing:border-box;cursor:pointer;padding:7px 9px;border-radius:4px}
+.panel li button:focus-visible{outline:3px solid #fff}
+.panel li.held{outline:2px dashed var(--gold);outline-offset:-2px}
+dialog{background:var(--panel);color:var(--ink);border:2px solid var(--gold);border-radius:10px;padding:16px;width:min(560px,calc(100vw - 24px));max-height:85vh;overflow-y:auto}
+dialog::backdrop{background:#000a}
+dialog label{margin-top:16px}
 /* On a phone, fit as many groups as possible under the sliders. */
 @media(max-width:619px){
 #tuning[open]{max-height:38vh}
@@ -139,6 +158,7 @@ input[type=range]{padding:0;border:0;background:none;accent-color:var(--gold);cu
       <div class="row" style="margin-top:0"><button id="show-natural" aria-pressed="true">Natural groups</button><button id="show-tabs" aria-pressed="false">Tabs</button><button id="copy">Copy</button><button id="result-all" hidden>Open all</button></div>
       <p id="about" role="status"></p>
       <div id="unknown"></div>
+      <div id="corrections" hidden></div>
       <div class="panels" id="result"></div>
     </div>
   </section>
@@ -166,11 +186,13 @@ input[type=range]{padding:0;border:0;background:none;accent-color:var(--gold);cu
       <div id="why" aria-live="polite"></div>
     </div>
   </section>
+  <dialog id="move" aria-labelledby="move-title"></dialog>
 </main>
 <script type="module">
 import { openData, readList, suggest, groupList, nameKey, tune, MOST_ITEMS } from './grouping.js';
 import { unpackGroups } from './whole_game.js';
 import { setUpGraph } from './graph-view.js';
+import { setUpCorrections } from './correct-view.js';
 
 const EXAMPLE = `Coins
 Air rune x 5000
@@ -268,7 +290,7 @@ const TUNINGS = [
 ];
 const ALL_ZERO = 'Every weight is at 0, so there is nothing to sort by. Raise at least one.';
 const OFF = 105;  // the last step of the max neighbours slider
-let base, db, canSort, defaults, game, result, state = { changes: {}, text: EXAMPLE, most: 15, view: 'natural', gameMost: 15, gameView: 'natural', graph: 'list' };
+let base, db, canSort, defaults, game, result, state = { changes: {}, text: EXAMPLE, most: 15, view: 'natural', gameMost: 15, gameView: 'natural', graph: 'list', corrections: [] };
 
 // Text goes in with textContent, never as markup.
 function el(tag, text, props = {}) {
@@ -281,9 +303,10 @@ function saved() { try { return JSON.parse(localStorage.getItem(KEY)) ?? {}; } c
 
 /**
  * One group as a line that opens to show its items, the first few and then a page at
- * a time. `lead` items come first, and `hits` are marked.
+ * a time. `lead` items come first, and `hits` and `held` ones are marked. `onItem` is
+ * called with an item that is tapped.
  */
-function panel(name, items, { first = FIRST, hits = new Set(), lead = [], open = false, onToggle } = {}) {
+function panel(name, items, { first = FIRST, hits = new Set(), lead = [], held = new Set(), onItem, open = false, onToggle } = {}) {
   const box = el('details', undefined, { className: 'panel' });
   const head = el('summary');
   head.append(el('h3', name), el('b', items.length.toLocaleString('en')));
@@ -291,8 +314,11 @@ function panel(name, items, { first = FIRST, hits = new Set(), lead = [], open =
   const list = el('ul'), more = el('button');
   let ordered, shown = 0;
   const show = (count) => {
-    list.append(...ordered.slice(shown, shown + count).map((i) =>
-      el('li', db.names[i], { className: hits.has(i) ? 'hit' : '' })));
+    list.append(...ordered.slice(shown, shown + count).map((i) => {
+      const chip = el('li', onItem ? undefined : db.names[i], { className: hits.has(i) ? 'hit' : held.has(i) ? 'held' : '' });
+      if (onItem) chip.append(el('button', db.names[i], { onclick: () => onItem(i), title: held.has(i) ? 'You put this here' : 'Move to another group' }));
+      return chip;
+    }));
     shown = Math.min(shown + count, ordered.length);
     more.hidden = shown === ordered.length;
     more.textContent = `Show ${Math.min(PAGE, ordered.length - shown)} more`;
@@ -342,13 +368,14 @@ function drawPanels(box, view, groups, options = () => ({})) {
 }
 
 function run() {
-  if (!canSort) { result = null; $('unknown').replaceChildren(); drawPanels('result', 'none', []); $('about').textContent = ALL_ZERO; drawGraph(); return; }
+  if (!canSort) { result = null; $('unknown').replaceChildren(); drawPanels('result', 'none', []); $('about').textContent = ALL_ZERO; corrections?.draw(); drawGraph(); return; }
   const read = readList(db, state.text);
   $('unknown').replaceChildren();
   result = null;
   if (read.items.length > MOST_ITEMS) {
     drawPanels('result', 'none', []);
     $('about').textContent = `That is ${read.items.length.toLocaleString('en')} items. The most this page can sort at once is ${MOST_ITEMS.toLocaleString('en')}.`;
+    corrections?.draw();
     drawGraph();
     return;
   }
@@ -358,6 +385,12 @@ function run() {
 }
 
 const numbered = (tabs) => tabs.map((t, i) => ({ ...t, name: `${i + 1}. ${t.name}` }));
+
+/** The groups of the list as shown: sorted, then with corrected items where they were put. */
+function listGroups() {
+  const sorted = state.view === 'natural' ? result.natural : numbered(result.tabs);
+  return corrections ? corrections.apply(sorted, result.read.items) : { groups: sorted, held: new Set() };
+}
 
 function draw() {
   $('most').textContent = state.most;
@@ -372,7 +405,9 @@ function draw() {
     : (state.view === 'natural'
       ? `${count} ${count === 1 ? 'item forms' : 'items form'} ${natural.length} natural ${natural.length === 1 ? 'group' : 'groups'}.`
       : `${count} ${count === 1 ? 'item' : 'items'} sorted into ${tabs.length} ${tabs.length === 1 ? 'tab' : 'tabs'}.`) + again;
-  drawPanels('result', `list-${state.view}`, state.view === 'natural' ? natural : numbered(tabs));
+  const { groups, held } = listGroups();
+  drawPanels('result', `list-${state.view}`, groups, () => ({ held, onItem: corrections?.ask }));
+  corrections?.draw();
   drawGraph();
 }
 
@@ -434,6 +469,8 @@ function settings() {
   return { weights: mix('weights'), tuning: mix('tuning') };
 }
 
+let showSettings;
+
 function setUpSliders() {
   const refresh = [];
   const add = (box, part, [key, name, about, low, high, step]) => {
@@ -462,6 +499,7 @@ function setUpSliders() {
   const all = () => refresh.forEach((f) => f());
   all();
   $('reset').onclick = () => { state.changes = {}; all(); settingsChanged(); };
+  showSettings = all;
   $('copy-settings').onclick = () => {
     const { weights, tuning } = settings();
     copy($('copy-settings'), Object.entries({ ...weights, ...tuning }).map(([k, v]) => `${k} = ${v}`).join('\n'));
@@ -541,7 +579,7 @@ function route() {
   } else if (!result) run(); else drawGraph();
 }
 
-let graph;
+let graph, corrections;
 /** Draw the Graph tab, if it is on show, with the groups that the other tabs show. */
 function drawGraph() {
   if (!graph || location.hash !== '#graph') return;
@@ -554,7 +592,7 @@ function drawGraph() {
 function graphSource() {
   if (state.graph === 'game') return canSort ? { db, groups: state.gameView === 'natural' ? game.natural : numbered(game.tabs[state.gameMost - 1]) } : null;
   if (!result?.read.items.length) return null;
-  return { db, groups: state.view === 'natural' ? result.natural : numbered(result.tabs), items: result.read.items };
+  return { db, groups: listGroups().groups, items: result.read.items };
 }
 
 function setText(text) { state.text = text; $('items').value = text; save(); run(); }
@@ -627,7 +665,18 @@ async function start(kept) {
   $('game-fewer').onclick = () => gameMost(-1);
   $('game-more').onclick = () => gameMost(1);
   for (const v of ['natural', 'tabs']) $(`game-${v}`).onclick = () => { state.gameView = v; save(); drawGame(); };
-  graph = setUpGraph({ $, el, state, save, source: graphSource });
+  corrections = setUpCorrections({
+    $, el, base, state, save, redraw: draw,
+    weightNames: Object.fromEntries(WEIGHTS),
+    startWorker: () => new Worker('./game-worker.js', { type: 'module' }),
+    now: () => (result && canSort ? { db, items: result.read.items, natural: result.natural, tabs: result.tabs, view: state.view, count: state.most, settings: settings() } : null),
+    useWeights: (weights) => {
+      for (const [k, w] of Object.entries(weights)) if (w === defaults.weights[k]) delete state.changes[k]; else state.changes[k] = w;
+      showSettings();
+      settingsChanged();
+    },
+  });
+  graph = setUpGraph({ $, el, state, save, source: graphSource, move: (item) => corrections.ask(item) });
   $('graph').addEventListener('source', route);
   const inGame = () => state.graph === 'game';
   $('graph-fewer').onclick = () => (inGame() ? gameMost : most)(-1);
@@ -646,8 +695,8 @@ async function start(kept) {
     } })));
   $('copy').onclick = () => {
     if (!result) return;
-    const groups = state.view === 'tabs' ? result.tabs : result.natural;
-    const text = groups.map((g, i) => `${i + 1}. ${g.name}\n${g.items.map((x) => db.names[x]).join('\n')}`).join('\n\n');
+    const { groups } = listGroups();
+    const text = groups.map((g, i) => `${i + 1}. ${g.name.replace(/^\d+\. /, '')}\n${g.items.map((x) => db.names[x]).join('\n')}`).join('\n\n');
     copy($('copy'), text);
   };
   let wait;

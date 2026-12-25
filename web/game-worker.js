@@ -1,5 +1,7 @@
-// Sorts the whole game away from the page, so that it stays usable meanwhile.
-// In: { id, settings }. Out: { id, done } while it runs, then { id, natural, tabs, links }.
+// Does slow work away from the page, so that it stays usable meanwhile.
+// In: { id, settings } to sort the whole game, or { id, fit } to work out weights.
+// Out: { id, done } while it runs, then { id, natural, tabs, links } or { id, fitted }.
+import { fitWeights } from './fit.js';
 import { openData, tune } from './grouping.js';
 import { packGroups, sortGame } from './whole_game.js';
 
@@ -9,11 +11,11 @@ const ready = fetch('./groups.json').then((answer) => {
 }).then(openData);
 let latest = 0;
 
-onmessage = async ({ data: { id, settings } }) => {
+onmessage = async ({ data: { id, settings, fit } }) => {
   latest = id;
   try {
-    const db = tune(await ready, settings);
-    const run = sortGame(db);
+    const base = await ready, db = fit ? base : tune(base, settings);
+    const run = fit ? fitWeights(base, fit) : sortGame(db);
     let next = run.next(), shown = performance.now();
     while (!next.done) {
       if (performance.now() - shown > 200) {
@@ -25,6 +27,7 @@ onmessage = async ({ data: { id, settings } }) => {
       }
       next = run.next();
     }
+    if (fit) { postMessage({ id, fitted: next.value }); return; }
     const { natural, tabs, links } = next.value;
     postMessage({ id, natural: packGroups(db.n, natural), tabs: tabs.map((t) => packGroups(db.n, t)), links });
   } catch (error) {

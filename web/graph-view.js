@@ -63,9 +63,9 @@ function* layout(nodes, edges, clustered) {
 /**
  * `source()` gives what is on show elsewhere on the page: { db, groups, items } for the
  * list, or { db, groups } for the whole game, or null when there is nothing to draw.
- * Returns { update }, to be called when that changes or the tab opens.
+ * `move(item)` asks where an item of the list belongs. Returns { update }, to be called when that changes or the tab opens.
  */
-export function setUpGraph({ $, el, state, save, source }) {
+export function setUpGraph({ $, el, state, save, source, move }) {
   const canvas = $('canvas'), ink = canvas.getContext('2d'), side = $('why');
   let db, groups, nodes = [], edges = [], at = new Map(), picked = null, inside = null, map = false;
   let view = { x: 0, y: 0, zoom: 1 }, moved = false, running = 0;
@@ -305,6 +305,7 @@ export function setUpGraph({ $, el, state, save, source }) {
     }
     say(el('h3', db.names[picked]), el('p', home < 0 ? 'In a group too small to list.' : `In ${groups[home].name}.`),
       el('h4', near.length ? `Best matches ${game ? 'in the whole game' : 'on your list'}` : 'Nothing matches this item.'), list,
+      ...(game ? [] : [el('button', 'Move to another group', { onclick: () => move(picked) })]),
       el('button', 'Clear', { onclick: () => pick(null) }));
   }
 

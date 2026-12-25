@@ -36,7 +36,7 @@ let input = '';
 for await (const part of process.stdin) input += part;
 const { data, code } = JSON.parse(input);
 const db = openData(data);
-const out = new Function('db', 'tools', `return ${code}`)(db, tools);
+const out = await new Function('db', 'tools', `return ${code}`)(db, tools);
 console.log(JSON.stringify(out));
 """
 
@@ -234,3 +234,40 @@ def test_ties_between_groups_add_up_to_all_links(js):
         ties = [g["ties"] for g in split]
         assert [len(t) for t in ties] == list(range(1, len(ties) + 1))
         assert sum(t[-1] + 2 * sum(t[:-1]) for t in ties) == pytest.approx(total, rel=0.02)
+
+
+FIT = """(async () => {
+  const fit = await import(process.argv[1].replace('grouping', 'fit'));
+  const run = fit.fitWeights(db, %s);
+  for (;;) { const next = run.next(); if (next.done) return next.value; }
+})()"""
+
+
+def fit(js, corrections, settings):
+    return js(FIT % json.dumps({"settings": settings, "items": list(range(len(ITEMS))), "corrections": corrections, "count": 0}))
+
+
+def test_weights_are_worked_out_from_corrections(js):
+    # Only the shared category and template tie the themes, and both start at 0.
+    start = with_settings({"category": 0.0, "template": 0.0, "direct_link": 5.0})
+    themes = [[i for i, item in enumerate(ITEMS) if item["name"] in names and i] for names in THEMES.values()]
+    corrections = [{"item": i, "belongs": [j for j in theme if j != i], "away": []} for theme in themes for i in theme[:3]]
+    found = fit(js, corrections, start)
+    assert found["fitted"] >= found["now"] and found["fitted"] == len(corrections) - len(found["unmet"])
+    assert all(0 <= w <= 10 for w in found["weights"].values()) and any(found["weights"].values())
+
+
+def test_a_correction_no_weights_can_meet_is_named(js):
+    names = [i["name"] for i in ITEMS]
+    wrong = {"item": names.index("Tuna"), "belongs": [names.index("Coal")], "away": [names.index("Lobster"), names.index("Swordfish")]}
+    right = [{"item": names.index(a), "belongs": [names.index(b)], "away": []} for a, b in
+             [("Lobster", "Swordfish"), ("Iron ore", "Coal"), ("Tin ore", "Coal"), ("Bowstring", "Yew longbow")]]
+    found = fit(js, [*right, wrong], with_settings())
+    assert [4, False] in found["unmet"]
+
+
+def test_a_moved_item_must_leave_its_old_group(js):
+    call = "(async () => { const f = await import(process.argv[1].replace('grouping', 'fit')); return %s; })()"
+    move = json.dumps({"item": 0, "belongs": [1, 2], "away": [3, 4]})
+    assert js(call % f"[[0,0,0,1,1], [0,0,0,0,0], [1,0,0,1,1]].map((o) => f.isMet(o, {move}))") == [True, False, False]
+    assert js(call % "f.changed([0,0,0,1,1], [5,5,6,6,6])") == 1
