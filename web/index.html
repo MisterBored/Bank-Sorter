@@ -35,12 +35,17 @@ button.main,button[aria-pressed=true]{background:var(--gold);border-color:var(--
 .field{margin-top:16px}
 .most{display:flex;align-items:center;gap:8px}
 .most output{font-size:22px;font-weight:700;width:2ch;text-align:center}
-.panels{display:grid;gap:12px;margin-top:14px}
+.panels{display:grid;gap:6px;margin-top:14px}
 @media(min-width:620px){.panels{grid-template-columns:repeat(auto-fill,minmax(280px,1fr));align-items:start}}
-.panel{background:var(--panel);border:2px solid var(--edge);border-radius:8px;padding:12px}
-.head{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
-.head b{flex:none;font-size:20px;white-space:nowrap}
-.panel ul{list-style:none;margin:10px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:5px}
+.panel{background:var(--panel);border:2px solid var(--edge);border-radius:8px;padding:0 12px}
+.panel[open]{padding-bottom:12px}
+.panel summary{display:flex;gap:8px;align-items:center;min-height:42px;padding:4px 0;cursor:pointer;list-style:none}
+.panel summary::-webkit-details-marker{display:none}
+.panel summary::before{content:"";flex:none;border:5px solid transparent;border-left:7px solid var(--soft);border-right:0}
+.panel[open] summary::before{transform:rotate(90deg)}
+.panel summary h3{flex:1;font-size:17px}
+.panel summary b{flex:none;font-size:18px;white-space:nowrap}
+.panel ul{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:5px}
 .panel li{background:var(--slot);border-radius:4px;padding:3px 8px;font-size:15px;overflow-wrap:anywhere}
 .panel li.hit{background:var(--gold);color:#2b2208;font-weight:700}
 .panel button{margin-top:10px;width:100%}
@@ -52,6 +57,19 @@ button.main,button[aria-pressed=true]{background:var(--gold);border-color:var(--
 #tuning summary{position:sticky;top:0;background:var(--panel);z-index:1}
 /* Stay in sight beside or above the groups, to see them change. */
 #tuning[open]{padding-bottom:14px;position:sticky;top:0;z-index:2;max-height:46vh;overflow-y:auto}
+/* On a phone, fit as many groups as possible under the sliders. */
+@media(max-width:619px){
+#tuning[open]{max-height:38vh}
+#tuning>p{display:none}
+.sliders{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 16px;margin:6px 0 12px}
+.sliders label{font-size:15px;line-height:1.25}
+.sliders p{font-size:13px}
+.panels{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-flow:dense}
+.panel{padding:0 8px}
+.panel[open]{grid-column:1/-1}
+.panel summary{gap:6px}
+.panel summary h3,.panel summary b{font-size:15px}
+}
 @media(min-width:1000px){
 main:has(#tuning[open]){max-width:1500px;display:grid;grid-template-columns:310px minmax(0,1fr);gap:0 24px;align-items:start}
 main:has(#tuning[open])>*{grid-column:2}
@@ -95,7 +113,7 @@ input[type=range]{padding:0;border:0;background:none;accent-color:var(--gold);cu
         <div class="most" role="group" aria-labelledby="most-label"><button id="fewer" aria-label="One tab fewer">−</button><output id="most">15</output><button id="more" aria-label="One tab more">+</button></div></div>
     </div>
     <div>
-      <div class="row" style="margin-top:0"><button id="show-natural" aria-pressed="true">Natural groups</button><button id="show-tabs" aria-pressed="false">Tabs</button><button id="copy">Copy</button></div>
+      <div class="row" style="margin-top:0"><button id="show-natural" aria-pressed="true">Natural groups</button><button id="show-tabs" aria-pressed="false">Tabs</button><button id="copy">Copy</button><button id="result-all" hidden>Open all</button></div>
       <p id="about" role="status"></p>
       <div id="unknown"></div>
       <div class="panels" id="result"></div>
@@ -103,7 +121,7 @@ input[type=range]{padding:0;border:0;background:none;accent-color:var(--gold);cu
   </section>
   <section id="game" hidden>
     <h2 id="game-title"></h2>
-    <div class="row"><button id="game-natural">Natural groups</button><button id="game-tabs">Tabs</button></div>
+    <div class="row"><button id="game-natural">Natural groups</button><button id="game-tabs">Tabs</button><button id="groups-all">Open all</button></div>
     <div class="field"><label id="game-most-label">Number of tabs</label>
       <div class="most" role="group" aria-labelledby="game-most-label"><button id="game-fewer" aria-label="One tab fewer">−</button><output id="game-most">15</output><button id="game-more" aria-label="One tab more">+</button></div></div>
     <p id="working" role="status"></p>
@@ -224,15 +242,17 @@ function el(tag, text, props = {}) {
 function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* storage is off */ } }
 function saved() { try { return JSON.parse(localStorage.getItem(KEY)) ?? {}; } catch { return {}; } }
 
-/** One group with its items, the first few shown and the rest a page at a time. */
-function panel(name, items, { first = FIRST, hits = new Set() } = {}) {
-  const box = el('article', undefined, { className: 'panel' });
-  const head = el('div', undefined, { className: 'head' });
+/**
+ * One group as a line that opens to show its items, the first few and then a page at
+ * a time. `lead` items come first, and `hits` are marked.
+ */
+function panel(name, items, { first = FIRST, hits = new Set(), lead = [], open = false, onToggle } = {}) {
+  const box = el('details', undefined, { className: 'panel' });
+  const head = el('summary');
   head.append(el('h3', name), el('b', items.length.toLocaleString('en')));
   box.append(head);
   const list = el('ul'), more = el('button');
-  const ordered = [...items.filter((i) => hits.has(i)), ...items.filter((i) => !hits.has(i))];
-  let shown = 0;
+  let ordered, shown = 0;
   const show = (count) => {
     list.append(...ordered.slice(shown, shown + count).map((i) =>
       el('li', db.names[i], { className: hits.has(i) ? 'hit' : '' })));
@@ -241,18 +261,56 @@ function panel(name, items, { first = FIRST, hits = new Set() } = {}) {
     more.textContent = `Show ${Math.min(PAGE, ordered.length - shown)} more`;
   };
   more.onclick = () => show(PAGE);
-  box.append(list, more);
-  show(first);
+  const fill = () => {
+    if (ordered) return;
+    const early = new Set([...items.filter((i) => hits.has(i)), ...lead]);
+    ordered = [...early, ...items.filter((i) => !early.has(i))];
+    box.append(list, more);
+    show(first);
+  };
+  if (open) { fill(); box.open = true; }
+  // A click, not the toggle event, which also fires for groups that start open.
+  head.onclick = () => { fill(); onToggle?.(!box.open); };
   return box;
 }
 
+const opened = {};  // for each view, the items of every group that is open
+
+/** Draw groups as panels. After a new sort, a group opens if it holds most of one that was open. */
+function drawPanels(box, view, groups, options = () => ({})) {
+  const owner = new Map();
+  groups.forEach((g, x) => g.items.forEach((i) => owner.set(i, x)));
+  const open = new Set();
+  for (const items of opened[view] ?? []) {
+    const shared = new Map();
+    for (const i of items) if (owner.has(i)) shared.set(owner.get(i), (shared.get(owner.get(i)) ?? 0) + 1);
+    if (shared.size) open.add([...shared].reduce((a, b) => (b[1] > a[1] ? b : a))[0]);
+  }
+  const all = $(`${box}-all`);
+  const remember = () => {
+    opened[view] = [...open].map((x) => groups[x].items);
+    all.textContent = open.size ? 'Collapse all' : 'Open all';
+    all.hidden = !groups.length;
+  };
+  const draw = () => $(box).replaceChildren(...groups.map((g, x) => panel(g.name, g.items, {
+    open: open.has(x), onToggle: (now) => { if (now) open.add(x); else open.delete(x); remember(); }, ...options(g),
+  })));
+  all.onclick = () => {
+    if (open.size) open.clear(); else groups.forEach((_, x) => open.add(x));
+    remember();
+    draw();
+  };
+  remember();
+  draw();
+}
+
 function run() {
-  if (!canSort) { result = null; $('unknown').replaceChildren(); $('result').replaceChildren(); $('about').textContent = ALL_ZERO; return; }
+  if (!canSort) { result = null; $('unknown').replaceChildren(); drawPanels('result', 'none', []); $('about').textContent = ALL_ZERO; return; }
   const read = readList(db, state.text);
   $('unknown').replaceChildren();
   result = null;
   if (read.items.length > MOST_ITEMS) {
-    $('result').replaceChildren();
+    drawPanels('result', 'none', []);
     $('about').textContent = `That is ${read.items.length.toLocaleString('en')} items. The most this page can sort at once is ${MOST_ITEMS.toLocaleString('en')}.`;
     return;
   }
@@ -260,6 +318,8 @@ function run() {
   drawUnknown(read.unknown);
   draw();
 }
+
+const numbered = (tabs) => tabs.map((t, i) => ({ ...t, name: `${i + 1}. ${t.name}` }));
 
 function draw() {
   $('most').textContent = state.most;
@@ -274,9 +334,7 @@ function draw() {
     : (state.view === 'natural'
       ? `${count} ${count === 1 ? 'item forms' : 'items form'} ${natural.length} natural ${natural.length === 1 ? 'group' : 'groups'}.`
       : `${count} ${count === 1 ? 'item' : 'items'} sorted into ${tabs.length} ${tabs.length === 1 ? 'tab' : 'tabs'}.`) + again;
-  $('result').replaceChildren(...(state.view === 'natural'
-    ? natural.map((g) => panel(g.name, g.items))
-    : tabs.map((t, i) => panel(`${i + 1}. ${t.name}`, t.items))));
+  drawPanels('result', `list-${state.view}`, state.view === 'natural' ? natural : numbered(tabs));
 }
 
 function drawUnknown(unknown) {
@@ -303,7 +361,7 @@ function drawUnknown(unknown) {
 
 function drawGame() {
   const tabbed = state.gameView === 'tabs';
-  const groups = tabbed ? game.tabs[state.gameMost - 1].map((t, i) => ({ ...t, name: `${i + 1}. ${t.name}` })) : game.natural;
+  const groups = tabbed ? numbered(game.tabs[state.gameMost - 1]) : game.natural;
   for (const v of ['natural', 'tabs']) $(`game-${v}`).setAttribute('aria-pressed', state.gameView === v);
   $('game-most').textContent = state.gameMost;
   $('game-tabs').textContent = `Tabs (${state.gameMost})`;
@@ -321,12 +379,14 @@ function drawGame() {
   }
   const hits = shown.reduce((n, s) => n + s.hits.size, 0);
   $('found').textContent = typed ? `${hits.toLocaleString('en')} matching items in ${shown.length} ${tabbed ? 'tab' : 'group'}${shown.length === 1 ? '' : 's'}.` : '';
-  $('groups').replaceChildren(...shown.map(({ g, hits: h }) => {
-    if (h.size) return panel(g.name, g.items, { hits: h, first: Math.min(Math.max(h.size, 8), FIRST) });
+  const found = new Map(shown.map((x) => [x.g, x.hits]));
+  // A search opens the groups that hold a match.
+  if (typed) opened.search = shown.filter((x) => x.hits.size).map((x) => x.g.items);
+  drawPanels('groups', typed ? 'search' : `game-${state.gameView}`, shown.map((x) => x.g), (g) => {
+    const own = found.get(g);
     // Lead with the examples: the first items by name are often odd ones.
-    const lead = g.examples, rest = new Set(lead);
-    return panel(g.name, [...lead, ...g.items.filter((i) => !rest.has(i))], { first: lead.length });
-  }));
+    return own.size ? { hits: own, first: Math.min(Math.max(own.size, 8), FIRST) } : { lead: g.examples, first: g.examples.length };
+  });
 }
 
 /** The settings in use: the saved ones with the changes made here. */
