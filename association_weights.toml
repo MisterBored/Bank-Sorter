@@ -28,4 +28,4 @@ min_weight = 0.01        # guess
 # The most matches each item keeps, or 0 to keep them all. A popular item can end
 # up with more, because an edge stays if either end picked it. Only for sorting the
 # whole game; a pasted list has its own numbers in web/grouping.js.
-max_neighbours = 0       # chosen by Isaiah: off
+max_neighbours = 25      # chosen by Isaiah, after trying it off

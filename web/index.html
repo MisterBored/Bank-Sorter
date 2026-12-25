@@ -468,6 +468,9 @@ async function start(kept) {
   }
   $('status').hidden = true;
   defaults = base.settings;
+  // The saved settings may have caught up with a change made here.
+  const all = { ...defaults.weights, ...defaults.tuning };
+  state.changes = Object.fromEntries(Object.entries(state.changes).filter(([k, v]) => k in all && v !== all[k]));
   setUpSliders();
   showChanged();
   applySettings();
